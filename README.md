@@ -4,6 +4,11 @@
 
 > 仅供学习与技术研究，非 Pixiv 官方产品。请遵守 Pixiv 的服务条款与当地法律。
 
+## 下载
+
+- **Windows 桌面版**：[Pixiv-ECH.exe](https://github.com/MrXie1109/Pixiv-ECH/releases/latest/download/Pixiv-ECH.exe)（[SHA-256](https://github.com/MrXie1109/Pixiv-ECH/releases/latest/download/Pixiv-ECH.exe.sha256)）
+- **Android 版**：[Pixiv-ECH.apk](https://github.com/MrXie1109/Pixiv-ECH/releases/latest/download/Pixiv-ECH.apk)（arm64-v8a，Android 7+；[SHA-256](https://github.com/MrXie1109/Pixiv-ECH/releases/latest/download/Pixiv-ECH.apk.sha256)）
+
 ## 功能
 
 - **排行榜**：日榜 / 周榜 / 月榜 / 新人
