@@ -1,0 +1,15 @@
+# build outputs
+*.exe
+*.apk
+*.idsig
+*.so
+*.pyc
+*.log
+testbuild.exe
+web_check.js
+# local deps / build cache / private signing material
+android_tools/
+android/build/
+reference/
+# local debug screenshots
+*.png
