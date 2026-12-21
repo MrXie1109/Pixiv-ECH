@@ -221,7 +221,7 @@ async function openArtist(id,isR18){
   try{
     const j=await getJSON("/api/artist?id="+id);
     if(r18 ? my!==r18Req : my!==searchReq)return;
-    let items=mapSearch(j.body.data||[]).map(it=>({...it,r18:Number(it.xRestrict||0)!==0}));
+    let items=mapSearch(j.body.data||[]); // mapSearch 已根据 xRestrict 算好 r18 标记
     if(r18) items=items.filter(it=>it.r18).map(it=>({...it,r18:true}));
     else items=items.filter(it=>!it.r18).map(it=>({...it,r18:false}));
     const info=(j.body.userName||"画师")+" · "+items.length+(r18?" 件 R-18 作品（最近公开）":" 件作品（最近公开）");
