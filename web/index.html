@@ -165,7 +165,7 @@ function mapRank(data){return (data||[]).filter(it=>!it.illust_content_type||!(i
 function mapNovel(data){return (data||[]).map(it=>({id:String(it.id),title:it.title,userName:it.userName,userId:String(it.userId||""),url:it.url,avatar:it.profileImageUrl||"",pageCount:0,r18:Number(it.xRestrict||0)!==0,novel:true}))}
 function cardHTML(it){const av=it.avatar?`<img class="avatar" loading="lazy" src="${imgURL(it.avatar)}" alt="">`:`<span class="avatar ph">${esc((it.userName||"?").slice(0,1))}</span>`;return `<article class="card" data-id="${esc(it.id)}" data-kind="${it.novel?"novel":""}" data-r18="${it.r18?1:0}"><div class="thumb"><img loading="lazy" src="${imgURL(it.url)}" alt="">${it.novel?'<span class="pb">小说</span>':it.pageCount>1?`<span class="pb">${it.pageCount}P</span>`:""}${it.r18?'<span class="r18b">R-18</span>':""}</div><div class="meta"><h3 class="title">${esc(it.title||"无标题")}</h3><div class="author">${av}<span class="an" data-uid="${esc(it.userId||"")}" title="看画师作品">${esc(it.userName||"")}</span></div></div></article>`}
 function sk(el,n=12){el.innerHTML=Array.from({length:n},()=>'<div class="skeleton"></div>').join("")}
-function bind(grid){grid.onclick=e=>{const au=e.target.closest(".an");if(au&&au.dataset.uid){e.stopPropagation();openArtist(au.dataset.uid);return}const c=e.target.closest(".card");if(!c)return;if(c.dataset.kind==="novel")openNovel(c.dataset.id);else openIllust(c.dataset.id,c.dataset.r18==="1")}}
+function bind(grid){grid.onclick=e=>{const au=e.target.closest(".an");if(au&&au.dataset.uid){e.stopPropagation();openArtist(au.dataset.uid, grid.id==="r18Grid");return}const c=e.target.closest(".card");if(!c)return;if(c.dataset.kind==="novel")openNovel(c.dataset.id);else openIllust(c.dataset.id,c.dataset.r18==="1")}}
 function setTab(tab){S.tab=tab;document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["rank","recommend","search","me","r18"].forEach(t=>$("p-"+t).classList.toggle("hidden",t!==tab));if(tab==="recommend")loadRec();if(tab==="me")loadHist();if(tab==="r18"&&S.r18.on)loadR18();if(tab==="search")$("q").focus()}
 $("nav").onclick=e=>{const b=e.target.closest("[data-tab]");if(b)setTab(b.dataset.tab)};$("logoBtn").onclick=()=>setTab("rank");
 fetch("/api/state").then(r=>r.json()).then(j=>{$("dot").classList.add("ok");$("sip").textContent="ECH · "+j.ip}).catch(()=>{$("dot").classList.add("bad");$("sip").textContent="连接失败"});
@@ -205,16 +205,39 @@ function onFilterChange(){S.order=$("fOrder").value;S.type=$("fType").value;S.sc
 $("fOrder").onchange=onFilterChange;$("fType").onchange=onFilterChange;$("fScope").onchange=onFilterChange;
 $("fWorkBtn").onclick=()=>{const id=$("fWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}setTab("search");$("searchTitle").textContent="作品 ID "+id;$("searchInfo").textContent="作品 ID "+id;openIllust(id,false)};
 $("fArtistBtn").onclick=()=>{const id=$("fArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id)};
-async function openArtist(id){
-  const my=++searchReq; setTab("search"); S.q=""; S.spage=1; $("q").value=""; sk($("searchGrid"));
-  $("searchTitle").textContent="画师 ID "+id; $("searchInfo").textContent="正在读取画师作品…"; $("searchPageLabel").textContent="";$("searchPageLabelB").textContent="";$("searchPrev").disabled=true;$("searchNext").disabled=true;$("searchPrevB").disabled=true;$("searchNextB").disabled=true;
+async function openArtist(id,isR18){
+  const r18=!!isR18;
+  let my;
+  if(r18){
+    S.r18.q=""; S.r18.page=1; $("r18Q").value="";
+    setTab("r18"); // 这个调用会触发一次默认排行加载；下面立刻用新的请求号把它淘汰
+    my=++r18Req; sk($("r18Grid")); $("r18Info").textContent="正在读取画师 R-18 作品…";
+    $("r18PageLabel").textContent=""; $("r18PageLabelB").textContent="";
+    $("r18Prev").disabled=true;$("r18Next").disabled=true;$("r18PrevB").disabled=true;$("r18NextB").disabled=true;
+  }else{
+    my=++searchReq; setTab("search"); S.q=""; S.spage=1; $("q").value=""; sk($("searchGrid"));
+    $("searchTitle").textContent="画师 ID "+id; $("searchInfo").textContent="正在读取画师作品…"; $("searchPageLabel").textContent="";$("searchPageLabelB").textContent="";$("searchPrev").disabled=true;$("searchNext").disabled=true;$("searchPrevB").disabled=true;$("searchNextB").disabled=true;
+  }
   try{
-    const j=await getJSON("/api/artist?id="+id); if(my!==searchReq)return;
-    const items=mapSearch(j.body.data||[]).map(it=>({...it,r18:false}));
-    $("searchInfo").textContent=(j.body.userName||"画师")+" · "+items.length+" 件作品（最近的公开作品）";
-    if(!items.length){$("searchGrid").innerHTML='<div class="msg">这个画师没有公开作品</div>';return}
-    $("searchGrid").innerHTML=items.map(cardHTML).join(""); bind($("searchGrid"));
-  }catch(e){if(my===searchReq)$("searchGrid").innerHTML='<div class="msg err">读取画师作品失败：'+esc(shortMsg(e.message))+'</div>'}
+    const j=await getJSON("/api/artist?id="+id);
+    if(r18 ? my!==r18Req : my!==searchReq)return;
+    let items=mapSearch(j.body.data||[]).map(it=>({...it,r18:Number(it.xRestrict||0)!==0}));
+    if(r18) items=items.filter(it=>it.r18).map(it=>({...it,r18:true}));
+    else items=items.map(it=>({...it,r18:false}));
+    const info=(j.body.userName||"画师")+" · "+items.length+(r18?" 件 R-18 作品（最近公开）":" 件作品（最近公开）");
+    if(r18){
+      $("r18Info").textContent=info;
+      if(!items.length){$("r18Grid").innerHTML='<div class="msg">这个画师最近没有公开的 R-18 作品<span class="sub">可能需要账号开启 R-18 显示；或该画师只发了全年龄作品</span></div>';return}
+      $("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"));
+    }else{
+      $("searchInfo").textContent=info;
+      if(!items.length){$("searchGrid").innerHTML='<div class="msg">这个画师没有公开作品</div>';return}
+      $("searchGrid").innerHTML=items.map(cardHTML).join("");bind($("searchGrid"));
+    }
+  }catch(e){
+    if(r18){if(my===r18Req)$("r18Grid").innerHTML='<div class="msg err">读取画师作品失败：'+esc(shortMsg(e.message))+'</div>'}
+    else{if(my===searchReq)$("searchGrid").innerHTML='<div class="msg err">读取画师作品失败：'+esc(shortMsg(e.message))+'</div>'}
+  }
 }
 async function openNovel(id){
   const my=(window._novelReq=(window._novelReq||0)+1);
@@ -274,7 +297,7 @@ async function loadR18(){
 function r18FilterChanged(){S.r18.order=$("rOrder").value;S.r18.type=$("rType").value;S.r18.scope=$("rScope").value;if(S.r18.q){S.r18.page=1;loadR18()}}
 $("rOrder").onchange=r18FilterChanged;$("rType").onchange=r18FilterChanged;$("rScope").onchange=r18FilterChanged;
 $("rWorkBtn").onclick=()=>{const id=$("rWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}openIllust(id,true)};
-$("rArtistBtn").onclick=()=>{const id=$("rArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id)};
+$("rArtistBtn").onclick=()=>{const id=$("rArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id,true)};
 $("r18Enter").onclick=()=>{const p=$("r18Pass").value.trim();if(p!=="350234"){$("r18PassErr").textContent="密码不正确";$("r18Pass").focus();return}$("r18PassErr").textContent="";S.r18.on=true;$("r18Gate").classList.add("hidden");$("r18Content").classList.remove("hidden");loadR18()};
 $("r18Modes").onclick=e=>{const b=e.target.closest("[data-rmode]");if(!b)return;S.r18.mode=b.dataset.rmode;S.r18.q="";S.r18.page=1;$("r18Q").value="";document.querySelectorAll("#r18Modes button").forEach(x=>x.classList.toggle("active",x===b));loadR18()};
 $("r18Search").onsubmit=e=>{e.preventDefault();const q=$("r18Q").value.trim();S.r18.q=q;S.r18.page=1;loadR18()};$("r18Exit").onclick=()=>{S.r18.q="";S.r18.page=1;$("r18Q").value="";loadR18()};$("r18Prev").onclick=()=>{if(S.r18.page>1){S.r18.page--;loadR18()}};$("r18Next").onclick=()=>{S.r18.page++;loadR18()};
