@@ -756,14 +756,18 @@ func cmdUI(w *wire, addr string, open bool) {
 		if r.URL.Query().Get("scope") == "tc" {
 			smode = "s_tc"
 		}
-		key := "novelsearch|" + strings.ToLower(q) + "|" + page + "|" + order + "|" + smode
+		modeParam := "all"
+		if r.URL.Query().Get("r18") == "1" {
+			modeParam = "r18"
+		}
+		key := "novelsearch|" + strings.ToLower(q) + "|" + page + "|" + order + "|" + smode + "|" + modeParam
 		if b, ok := cache.get(key); ok {
 			wr.Header().Set("Content-Type", "application/json; charset=utf-8")
 			_, _ = wr.Write(b)
 			return
 		}
 		up := "https://www.pixiv.net/ajax/search/novels/" + url.PathEscape(q) + "?word=" + url.QueryEscape(q) +
-			"&order=" + order + "&mode=all&p=" + url.QueryEscape(page) + "&s_mode=" + smode + "&type=all&lang=zh"
+			"&order=" + order + "&mode=" + modeParam + "&p=" + url.QueryEscape(page) + "&s_mode=" + smode + "&type=all&lang=zh"
 		b, _, err := w.getBody(up)
 		if err != nil {
 			writeJSONError(wr, 502, cleanErr(err))

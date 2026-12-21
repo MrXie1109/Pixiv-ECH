@@ -25,6 +25,78 @@ main{max-width:1224px;margin:0 auto;padding:26px 24px 70px;min-height:70vh}.ph{d
 .lightbox{position:fixed;inset:0;z-index:300;background:rgba(6,6,8,.97);display:flex;align-items:center;justify-content:center;user-select:none}.lb-stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:grab}.lb-stage img{max-width:96vw;max-height:92vh;display:block;transform-origin:center;transition:transform .08s}.lb-top{position:absolute;left:0;right:0;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:14px 18px;color:#fff;font-size:12px;background:linear-gradient(rgba(0,0,0,.6),transparent);pointer-events:none}.lb-top>*{pointer-events:auto}.lb-counter{font-size:15px;font-weight:700}.lb-hint{opacity:.8}.lb-loading{color:#ffd166}.lb-tools{margin-left:auto;display:flex;gap:8px}.lb-btn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:6px;height:34px;padding:0 12px;font-size:13px;display:inline-flex;align-items:center;text-decoration:none}.lb-btn:hover{background:rgba(255,255,255,.25)}.lb-nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:46px;height:70px;border:0;border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font-size:40px}.lb-nav:hover{background:rgba(255,255,255,.25)}.lb-nav:disabled{opacity:.12}.lb-prev{left:16px}.lb-next{right:16px}
 .dialog{position:relative;z-index:1;width:min(500px,100%);margin:auto;background:#fff;border-radius:10px;box-shadow:var(--shadow4);padding:24px}.dialog h3{margin:0 34px 10px 0;font-size:20px}.dialog p{font-size:13.5px;line-height:1.7;color:var(--body);margin:0 0 12px}.login-status{font-size:13px;line-height:1.6;min-height:22px;margin:10px 0 14px;color:var(--cap)}.login-status.ok{color:#2e9e58}.login-status.bad{color:#e3413f}
 @media(max-width:980px){.art-grid{grid-template-columns:1fr}main{padding:18px 16px 60px}.grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 12px}.nav{order:10;flex-basis:100%;overflow-x:auto}.hin{padding:8px 16px 0}.gs{order:5}}
+
+/* ===== Pixiv-ECH polish v2 ===== */
+:root{--ink:#1b1f27;--muted:#6f7785;--soft:#f5f8fc;--line-soft:#e8edf4;--shadow-card:0 10px 24px rgba(16,24,40,.14),0 0 0 1px rgba(16,24,40,.04)}
+body{background:radial-gradient(1200px 520px at 50% -220px,#eaf6ff 0,rgba(255,255,255,0) 62%),#fff;color:var(--ink)}
+.header{box-shadow:0 1px 0 rgba(20,30,50,.04)}
+.hin{max-width:1240px;gap:20px}
+.logo{font-size:28px}.nav button{padding:0 15px;height:60px;line-height:60px;font-size:14px;letter-spacing:.2px}
+.nav button.active{font-weight:800}
+.gs input{height:42px;border-radius:999px;background:#f3f5f8;border:1px solid transparent}
+.gs input:focus{background:#fff;border-color:var(--blue);box-shadow:0 0 0 4px rgba(0,150,250,.12)}
+main{max-width:1240px;padding-top:32px}.pt{font-size:26px;letter-spacing:-.4px}.ps{font-size:13px;color:#7d8694}
+.grid{grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:30px 18px}
+.card{border-radius:14px}.thumb{border-radius:13px;box-shadow:0 1px 2px rgba(16,24,40,.06),0 0 0 1px rgba(16,24,40,.045);transition:box-shadow .2s ease,transform .2s ease}
+.card:hover .thumb{box-shadow:var(--shadow-card)}.card:hover .title{color:var(--blue)}
+.card .meta{padding:10px 3px 0}.card .title{font-size:13.5px;letter-spacing:.1px}.card .author{margin-top:7px}.avatar{width:22px;height:22px}.an{font-size:12px;color:#737c8a}
+.pb,.r18b{border-radius:999px;padding:3px 8px;font-size:10.5px;letter-spacing:.3px}.pb{background:rgba(22,29,42,.64);backdrop-filter:blur(5px)}.r18b{background:linear-gradient(135deg,#ff5470,#ff3d5e);box-shadow:0 3px 8px rgba(255,64,96,.3)}
+.pager{gap:10px}.pager button{height:34px;border-radius:999px;padding:0 16px;border-color:#dfe5ee;font-weight:600;background:#fff}
+.pager button:hover:not(:disabled){border-color:var(--blue);background:#f2f9ff;box-shadow:0 2px 8px rgba(0,150,250,.12)}
+.pager.bottom{padding-top:10px}.pager.bottom button{min-width:86px}
+.tabs{margin:8px 0 16px;border-bottom-color:#e9edf4}.tabs button{padding:12px 16px;font-weight:700;border-radius:9px 9px 0 0}
+.tabs button.active{background:linear-gradient(180deg,rgba(0,150,250,.08),rgba(0,150,250,0));border-bottom-color:var(--blue)}
+.tabs.red button.active{background:linear-gradient(180deg,rgba(255,64,96,.1),rgba(255,64,96,0));border-bottom-color:var(--red)}
+.filterbar{display:flex;flex-wrap:wrap;gap:9px 10px;align-items:center;margin:0 0 20px;padding:11px 13px;background:linear-gradient(180deg,#f9fbfe,#f5f8fc);border:1px solid var(--line-soft);border-radius:14px;font-size:12px;color:#667080}
+.filterbar label{display:inline-flex;align-items:center;gap:6px;font-weight:600;color:#667080;white-space:nowrap}
+.filterbar select,.filterbar input{height:32px;border:1px solid #dde5ef;border-radius:9px;background:#fff;color:#303744;padding:0 9px;font-size:12px;outline:none;transition:border-color .15s,box-shadow .15s}
+.filterbar select{padding-right:6px;font-weight:600;cursor:pointer}
+.filterbar select:focus,.filterbar input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,150,250,.12)}
+.filterbar .idbox{display:inline-flex;align-items:center;gap:5px;font-weight:600;white-space:nowrap}
+.filterbar .idbox input{width:88px}
+.filterbar .btn{height:32px;border-radius:9px;padding:0 12px;font-weight:700}
+.btn{height:40px;border-radius:10px;font-weight:700;letter-spacing:.1px}.btn.small{height:34px;border-radius:9px;padding:0 13px}
+.btn.primary{background:linear-gradient(135deg,#16a3ff,#0096fa);box-shadow:0 4px 12px rgba(0,150,250,.22)}.btn.primary:hover{background:linear-gradient(135deg,#0d97f2,#0088e3)}
+.btn.outline{border-color:#cfe9ff;color:#0089e6;background:#f7fcff}.btn.outline:hover{background:#eaf7ff;border-color:#a9d9ff}
+.btn.ghost{background:transparent;border-color:transparent;color:#8a93a1;box-shadow:none}.btn.ghost:hover{color:#fff;background:rgba(255,255,255,.12)}
+.admin .btn,.r18btn{color:#fff!important}.btn.r18btn{background:linear-gradient(135deg,#ff5a76,#ff3d5e);border:1px solid transparent;box-shadow:0 5px 14px rgba(255,64,96,.28)}.btn.r18btn:hover{filter:brightness(.96)}
+.rec-based{border-radius:14px;border-color:var(--line-soft);background:#f8fbff}.tag{border-radius:7px;padding:5px 9px;font-size:13px;background:#f2f5f9;color:#2b8ce2}.tag:hover{background:#e5f4ff}
+/* R18 gate */
+.gate{position:relative;max-width:560px;margin:48px auto 60px;padding:42px 34px 34px;border:1px solid #f5dbe1;border-radius:24px;background:radial-gradient(130% 110% at 50% 0%,#fff3f6 0%,#fff 58%);box-shadow:0 24px 60px rgba(255,64,96,.11),0 2px 8px rgba(16,24,40,.04);overflow:hidden;text-align:center}
+.gate-orb{position:absolute;width:260px;height:260px;border-radius:50%;top:-180px;left:50%;transform:translateX(-50%);background:radial-gradient(circle,rgba(255,64,96,.24),rgba(255,64,96,0) 68%);pointer-events:none}
+.gate-badge{position:relative;display:inline-flex;align-items:center;justify-content:center;width:58px;height:58px;border-radius:18px;background:linear-gradient(135deg,#ff5c78,#ff3659);color:#fff;font-weight:800;font-size:15px;letter-spacing:.5px;box-shadow:0 10px 22px rgba(255,64,96,.32);margin-bottom:15px}
+.gate .big{display:none}
+.gate h2{position:relative;font-size:27px;letter-spacing:.4px;margin:0 0 10px;color:#202632}
+.gate p{position:relative;font-size:14px;line-height:1.8;color:#77808d;margin:0 auto 8px;max-width:430px}
+.gate .warn{position:relative;font-size:13px;color:#e54b65;font-weight:700;margin-top:6px}
+.gate-box{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:22px}
+#r18Pass{display:block;width:min(300px,100%);height:48px;border:1px solid #f1cbd3;border-radius:13px;background:#fff;color:#333c49;padding:0 16px;font-size:15px;text-align:center;letter-spacing:2px;outline:none;box-shadow:inset 0 1px 2px rgba(16,24,40,.03);transition:.15s}
+#r18Pass::placeholder{letter-spacing:0;font-size:13px;color:#b0b8c4}
+#r18Pass:focus{border-color:var(--red);box-shadow:0 0 0 4px rgba(255,64,96,.12)}
+#r18Enter{min-width:210px;height:46px;border-radius:13px;font-size:14px}
+#r18PassErr{min-height:20px;font-size:12px;margin:10px 0 0}
+/* R18 content */
+.r18-title{display:flex;align-items:center;gap:10px;color:#1f2430}
+.r18-chip{display:inline-flex;align-items:center;background:linear-gradient(135deg,#ff5c78,#ff3659);color:#fff;font-size:11px;font-weight:800;letter-spacing:.6px;padding:4px 8px;border-radius:7px;box-shadow:0 4px 10px rgba(255,64,96,.25)}
+.r18search{display:flex;align-items:center;gap:8px;max-width:780px;margin:0 0 12px;padding:8px 9px 8px 14px;background:#fff7f9;border:1px solid #f3d8df;border-radius:16px;flex-wrap:wrap}
+.r18search-ico{font-size:23px;line-height:1;color:#e2546c;transform:rotate(-20deg);flex:0 0 auto}
+.r18search input{flex:1 1 230px;min-width:0;height:38px;border:0!important;background:transparent!important;padding:0 4px;outline:none;box-shadow:none!important;color:#3d4350;font-size:14px;max-width:none}
+.r18search input::placeholder{color:#b19ba2}
+.r18search .btn{height:38px;border-radius:11px;padding:0 17px}
+.r18search .btn.ghost{color:#a06b77}.r18search .btn.ghost:hover{color:#e54b65;background:#ffe9ee}
+.r18filter{background:linear-gradient(180deg,#fffbfc,#fff5f7);border-color:#f6e0e5}
+.r18filter label{color:#80626a}
+.r18filter select,.r18filter input{border-color:#f0d5dc;color:#5c4450}
+.r18filter select:focus,.r18filter input:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(255,64,96,.12)}
+.r18filter .btn.outline{color:#d9425e;border-color:#ffc4d0;background:#fff}
+.r18filter .btn.outline:hover{background:#ffedf1}
+.r18filter + .grid .card:hover .title{color:#e64a64}
+/* minor components */
+.account-card{border-radius:14px;border-color:var(--line-soft);background:#fbfdff;box-shadow:0 1px 2px rgba(16,24,40,.03)}
+.hist-item{border-radius:12px;border-color:var(--line-soft)}.hist-item:hover{box-shadow:0 4px 14px rgba(16,24,40,.08)}
+.sheet,.dialog{border-radius:16px}.sheet{padding:24px 26px 30px}.x{background:#f2f5f9}.x:hover{background:#e8f5ff}
+.art-title{font-size:23px;letter-spacing:-.2px}.hero,.page{border-radius:12px}.hero{background:linear-gradient(135deg,#f8fafc,#f2f5f9)}
+@media(max-width:980px){.hin{gap:10px 14px}.nav button{padding:10px 12px;height:auto;line-height:normal}.filterbar{gap:8px}.filterbar label{font-size:11.5px}.r18search{padding:8px 10px}}
 </style></head>
 <body>
 <header class="header"><div class="hin">
@@ -38,16 +110,49 @@ main{max-width:1224px;margin:0 auto;padding:26px 24px 70px;min-height:70vh}.ph{d
 <main>
 <section id="p-rank" class="panel"><div class="ph"><div><h2 class="pt">插图排行榜</h2><p class="ps" id="rankInfo"></p></div><div class="pager"><button id="rankPrev" disabled>上一页</button><span id="rankPageLabel">第 1 页</span><button id="rankNext">下一页</button></div></div><div class="tabs" id="modes"><button data-mode="daily" class="active">日榜</button><button data-mode="weekly">周榜</button><button data-mode="monthly">月榜</button><button data-mode="rookie">新人</button></div><div class="grid" id="rankGrid"></div></section>
 <section id="p-recommend" class="panel hidden"><div class="ph"><div><h2 class="pt">为你推荐</h2><p class="ps" id="recInfo">根据本地浏览记录生成</p></div><div class="pager"><button id="recRefresh">重新生成</button></div></div><div id="recBased" class="rec-based hidden"></div><div class="grid" id="recGrid"></div></section>
-<section id="p-search" class="panel hidden"><div class="ph"><div><h2 class="pt" id="searchTitle">搜索</h2><p class="ps" id="searchInfo">在顶部搜索框输入关键词</p></div><div class="pager"><button id="searchPrev" disabled>上一页</button><span id="searchPageLabel"></span><button id="searchNext" disabled>下一页</button></div></div><div class="filters" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px;font-size:12px;color:var(--cap)"><label>排序 <select id="fOrder" style="height:30px"><option value="date_d">最新</option><option value="popular_d">热度（本地统计）</option><option value="popular_male_d">男性热度</option><option value="popular_female_d">女性热度</option><option value="date">最早</option></select></label><label>类型 <select id="fType" style="height:30px"><option value="all">全部</option><option value="illust">插画</option><option value="manga">漫画</option><option value="ugoira">动图</option><option value="novel">小说</option></select></label><label>范围 <select id="fScope" style="height:30px"><option value="all">模糊</option><option value="tag">标签</option><option value="tc">标题+简介</option></select></label><span>作品ID <input id="fWorkId" inputmode="numeric" style="width:82px;height:30px;border:1px solid var(--border);border-radius:4px;padding:0 6px" placeholder="数字"><button id="fWorkBtn" class="btn outline small">打开</button></span><span>画师ID <input id="fArtistId" inputmode="numeric" style="width:82px;height:30px;border:1px solid var(--border);border-radius:4px;padding:0 6px" placeholder="数字"><button id="fArtistBtn" class="btn outline small">看作品</button></span></div><div class="grid" id="searchGrid"><div class="msg">输入关键词搜索插画<span class="sub">模糊搜索：标签 + 标题 + 简介合并、相关度重排</span></div></div></section>
+<section id="p-search" class="panel hidden">
+  <div class="ph"><div><h2 class="pt" id="searchTitle">搜索</h2><p class="ps" id="searchInfo">在顶部搜索框输入关键词</p></div><div class="pager"><button id="searchPrev" disabled>上一页</button><span id="searchPageLabel"></span><button id="searchNext" disabled>下一页</button></div></div>
+  <div class="filterbar" id="searchFilters">
+    <label>排序 <select id="fOrder"><option value="date_d">最新</option><option value="popular_d">热度（本地统计）</option><option value="popular_male_d">男性热度</option><option value="popular_female_d">女性热度</option><option value="date">最早</option></select></label>
+    <label>类型 <select id="fType"><option value="all">全部</option><option value="illust">插画</option><option value="manga">漫画</option><option value="ugoira">动图</option><option value="novel">小说</option></select></label>
+    <label>范围 <select id="fScope"><option value="all">模糊</option><option value="tag">标签</option><option value="tc">标题+简介</option></select></label>
+    <span class="idbox">作品ID <input id="fWorkId" inputmode="numeric" placeholder="数字"><button id="fWorkBtn" class="btn outline small" type="button">打开</button></span>
+    <span class="idbox">画师ID <input id="fArtistId" inputmode="numeric" placeholder="数字"><button id="fArtistBtn" class="btn outline small" type="button">看作品</button></span>
+  </div>
+  <div class="grid" id="searchGrid"><div class="msg">输入关键词搜索插画<span class="sub">模糊搜索：标签 + 标题 + 简介合并、相关度重排</span></div></div>
+</section>
 <section id="p-me" class="panel hidden"><div class="ph"><div><h2 class="pt">浏览记录</h2><p class="ps" id="histInfo">本机浏览记录（不是登录账号）</p></div><div class="pager"><button id="histClear">清空记录</button></div></div><div class="account-card"><div class="ac-avatar">游</div><div><div class="ac-name" id="acName">本机浏览记录</div><div class="ac-id" id="acId"></div></div><div class="ac-stat"><b id="acCount">0</b><span>条浏览记录</span></div></div><div id="histList" class="hist-list"></div></section>
-<section id="p-r18" class="panel hidden"><div id="r18Gate" class="gate"><div class="big">R-18</div><h2>成人内容分区</h2><p>本分区包含仅限 18 岁以上用户查看的成人向作品。普通排行榜、搜索、推荐不会混入这里的内容。</p><p class="warn">请确认你已满 18 岁并自愿查看。</p><input id="r18Pass" type="password" inputmode="numeric" placeholder="R-18 分区密码" style="height:36px;width:220px;text-align:center;border:1px solid var(--border);border-radius:4px;padding:0 10px;font-size:14px;margin:0 6px 12px"><br><button class="btn primary" id="r18Enter">我已满 18 岁，进入 R-18 分区</button><div id="r18PassErr" class="warn" style="font-size:12px;min-height:18px"></div></div><div id="r18Content" class="hidden"><div class="ph"><div><h2 class="pt" style="color:var(--red)">R-18 分区</h2><p class="ps" id="r18Info"></p></div><div class="pager"><button id="r18Prev" disabled>上一页</button><span id="r18PageLabel"></span><button id="r18Next">下一页</button></div></div><div class="tabs red" id="r18Modes"><button data-rmode="daily" class="active">日榜</button><button data-rmode="weekly">周榜</button><button data-rmode="monthly">月榜</button><button data-rmode="rookie">新人</button></div><form id="r18Search" class="r18search"><input id="r18Q" placeholder="只在 R-18 分区内搜索…"><button class="btn outline small" type="submit">搜索 R-18</button><button class="btn outline small" id="r18Exit" type="button">返回 R-18 排行</button></form><div class="grid" id="r18Grid"></div></div></section>
+<section id="p-r18" class="panel hidden">
+  <div id="r18Gate" class="gate">
+    <div class="gate-orb"></div>
+    <div class="gate-badge">18+</div>
+    <h2>成人内容分区</h2>
+    <p>本分区仅面向 18 岁以上成年人。普通排行榜、搜索、推荐都不会混入这里的内容。</p>
+    <p class="warn">请确认你已满 18 岁并自愿查看</p>
+    <div class="gate-box"><input id="r18Pass" type="password" inputmode="numeric" autocomplete="off" placeholder="输入 R-18 分区密码"><button class="btn r18btn" id="r18Enter" type="button">进入 R-18 分区</button></div>
+    <div id="r18PassErr" class="warn"></div>
+  </div>
+  <div id="r18Content" class="hidden">
+    <div class="ph"><div><h2 class="pt r18-title"><span class="r18-chip">R-18</span>R-18 分区</h2><p class="ps" id="r18Info"></p></div><div class="pager"><button id="r18Prev" disabled>上一页</button><span id="r18PageLabel"></span><button id="r18Next">下一页</button></div></div>
+    <div class="tabs red" id="r18Modes"><button data-rmode="daily" class="active">日榜</button><button data-rmode="weekly">周榜</button><button data-rmode="monthly">月榜</button><button data-rmode="rookie">新人</button></div>
+    <form id="r18Search" class="r18search"><span class="r18search-ico">⌕</span><input id="r18Q" placeholder="搜索 R-18 作品（标签 / 标题 / 简介）…"><button class="btn r18btn small" type="submit">搜索</button><button class="btn ghost small" id="r18Exit" type="button">返回排行</button></form>
+    <div class="filterbar r18filter" id="r18Filters">
+      <label>排序 <select id="rOrder"><option value="date_d">最新</option><option value="popular_d">热度（本地统计）</option><option value="popular_male_d">男性热度</option><option value="popular_female_d">女性热度</option><option value="date">最早</option></select></label>
+      <label>类型 <select id="rType"><option value="all">全部</option><option value="illust">插画</option><option value="manga">漫画</option><option value="ugoira">动图</option><option value="novel">小说</option></select></label>
+      <label>范围 <select id="rScope"><option value="all">模糊</option><option value="tag">标签</option><option value="tc">标题+简介</option></select></label>
+      <span class="idbox">作品ID <input id="rWorkId" inputmode="numeric" placeholder="数字"><button id="rWorkBtn" class="btn outline small" type="button">打开</button></span>
+      <span class="idbox">画师ID <input id="rArtistId" inputmode="numeric" placeholder="数字"><button id="rArtistBtn" class="btn outline small" type="button">看作品</button></span>
+    </div>
+    <div class="grid" id="r18Grid"></div>
+  </div>
+</section>
 </main>
 <div id="loginModal" class="modal hidden"><div class="backdrop" data-close="login"></div><div class="dialog"><button class="x" data-close="login">✕</button><h3>登录 Pixiv</h3><p>浏览用自建界面，登录借官方页面：点下面按钮会打开一个独立的浏览器窗口，里面是真正的 Pixiv 登录页（流量经 ECH 转发）。登录成功后会回到这里，自动变“已登录”。</p><button class="btn primary" id="echLoginBtn" style="width:100%">用官方窗口登录 Pixiv</button><div class="login-status" id="loginStatus">当前未登录（只能浏览公开内容）</div><div style="font-size:12px;color:var(--cap);line-height:1.7">验证码域名 recaptcha.net 可直连。需要本机有 Chromium 内核浏览器。登录 Cookie 只保存在本机。</div></div></div>
 <div id="detail" class="modal hidden"><div class="backdrop" data-close="detail"></div><div class="sheet"><button class="x" data-close="detail">✕</button><div id="detailBody"></div></div></div>
 <div id="lightbox" class="lightbox hidden"><div class="lb-stage" id="lbStage"><img id="lbImg" alt=""></div><div class="lb-top"><span class="lb-counter" id="lbCounter">1 / 1</span><span class="lb-hint">滚轮缩放 · 拖动平移 · 单击缩放 · ← → 翻页 · Esc 关闭</span><span class="lb-loading" id="lbLoading"></span><div class="lb-tools"><button class="lb-btn" id="lbZoomOut">−</button><button class="lb-btn" id="lbZoomIn">＋</button><a class="lb-btn" id="lbOriginal" target="_blank">新标签打开原图</a><button class="lb-btn" data-close="lb">关闭</button></div></div><button class="lb-nav lb-prev" id="lbPrev">‹</button><button class="lb-nav lb-next" id="lbNext">›</button></div>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), S={tab:"rank",mode:"daily",page:1,spage:1,q:"",slast:1,order:"date_d",type:"all",scope:"all",r18:{on:false,mode:"daily",page:1,q:"",last:1}}, ACCOUNT={history:[]};
+const $=id=>document.getElementById(id), S={tab:"rank",mode:"daily",page:1,spage:1,q:"",slast:1,order:"date_d",type:"all",scope:"all",r18:{on:false,mode:"daily",page:1,q:"",last:1,order:"date_d",type:"all",scope:"all"}}, ACCOUNT={history:[]};
 const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const shortMsg=s=>{let t=String(s||"");if(/<!doctype|<html|<title>/i.test(t))t="上游返回了 HTML 错误页（Cookie 可能已失效，或账号未开启 R-18 显示）";return t.length>220?t.slice(0,220)+"…":t};
 function fmtDesc(s){let t=String(s||'').replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'');const d=document.createElement('textarea');d.innerHTML=t;return d.value;}
@@ -134,7 +239,42 @@ $("histList").onclick=e=>{const d=e.target.closest("[data-hdel]");if(d){e.stopPr
 $("histClear").onclick=()=>{if(!confirm("清空全部本地浏览记录？推荐也会重置。"))return;postJSON("/api/history/clear",{}).then(renderHist).catch(()=>{})};
 /* r18 */
 let r18Req=0;function r18Lock(msg){$("r18Info").textContent="需要 Pixiv 登录";$("r18Grid").innerHTML='<div class="msg">'+(msg||"R-18 分区需要 Pixiv 登录 Cookie")+'<span class="sub">点右上角登录，用官方页面登录后即可查看 R-18 内容（还需账号设置里开启 R-18 显示）</span><br><button class="btn primary small" id="r18Login" style="margin-top:12px">去登录</button></div>';const b=$("r18Login");if(b)b.onclick=()=>openLogin()}
-async function loadR18(){if(!S.r18.on)return;const s=S.r18,my=++r18Req;sk($("r18Grid"));$("r18Info").textContent=s.q?"正在搜索 R-18 分区…":"正在读取 R-18 排行…";try{const j=s.q?await getJSON("/api/r18/search?q="+encodeURIComponent(s.q)+"&page="+s.page):await getJSON("/api/r18/rank?mode="+s.mode+"&page="+s.page);if(my!==r18Req)return;if(j.needLogin){r18Lock(j.error);return}if(j.error)throw new Error(j.message||j.error);if(s.q){const m=j.body.illustManga||{},items=mapSearch(m.data).map(it=>({...it,r18:true}));s.last=m.lastPage||1;$("r18Info").textContent="R-18 搜索「"+s.q+"」· 共 "+(m.total||0)+" 条";syncPager("r18","第 "+s.page+" / "+s.last+" 页",s.page<=1,s.page>=s.last||!items.length);if(!items.length){$("r18Grid").innerHTML='<div class="msg">没有找到 R-18 作品<span class="sub">可能账号未开启 R-18 显示</span></div>';return}$("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"))}else{const items=(j.contents||[]).map(it=>({id:String(it.illust_id),title:it.title,userName:it.user_name,url:thumbURL(it.url),avatar:it.profile_img||"",pageCount:parseInt(it.illust_page_count||"0",10)||0,r18:true}));$("r18Info").textContent="R-18 排行 · "+(j.date||"")+" · 仅限成年人";syncPager("r18","第 "+s.page+" 页",s.page<=1,!items.length);if(!items.length){$("r18Grid").innerHTML='<div class="msg">这一页没有 R-18 内容</div>';return}$("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"))}}catch(e){if(my!==r18Req)return;if(e.needLogin){r18Lock(e.message);return}$("r18Grid").innerHTML='<div class="msg err">R-18 加载失败：'+esc(shortMsg(e.message))+'</div>'}}
+async function loadR18(){
+  if(!S.r18.on)return;
+  const s=S.r18,my=++r18Req; sk($("r18Grid"));
+  $("r18Info").textContent=s.q?"正在搜索 R-18 分区…":"正在读取 R-18 排行…";
+  try{
+    if(!s.q){
+      const j=await getJSON("/api/r18/rank?mode="+s.mode+"&page="+s.page);
+      if(my!==r18Req)return; if(j.needLogin){r18Lock(j.error);return} if(j.error)throw new Error(j.message||j.error);
+      const items=(j.contents||[]).map(it=>({id:String(it.illust_id),title:it.title,userName:it.user_name,userId:String(it.user_id||""),url:thumbURL(it.url),avatar:it.profile_img||"",pageCount:parseInt(it.illust_page_count||"0",10)||0,r18:true,illustType:Number(it.illustType||0)}));
+      $("r18Info").textContent="R-18 排行 · "+(j.date||"")+" · 仅限成年人";
+      syncPager("r18","第 "+s.page+" 页",s.page<=1,!items.length);
+      if(!items.length){$("r18Grid").innerHTML='<div class="msg">这一页没有 R-18 内容</div>';return}
+      $("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"));return;
+    }
+    let items,total,last;
+    if(s.type==="novel"){
+      const j=await getJSON("/api/novel/search?q="+encodeURIComponent(s.q)+"&page="+s.page+"&order="+s.order+"&scope="+s.scope+"&r18=1");
+      if(my!==r18Req)return; if(j.error)throw new Error(j.message||"搜索失败");
+      const m=j.body.novel||{}; items=mapNovel(m.data).map(it=>({...it,r18:true})); total=m.total||0; last=m.lastPage||1;
+      $("r18Info").textContent="R-18 小说搜索「"+s.q+"」· 共 "+total+" 条";
+    }else{
+      const j=await getJSON("/api/r18/search?q="+encodeURIComponent(s.q)+"&page="+s.page+"&order="+s.order+"&type="+s.type+"&scope="+s.scope);
+      if(my!==r18Req)return; if(j.needLogin){r18Lock(j.error);return} if(j.error)throw new Error(j.message||"搜索失败");
+      const m=j.body.illustManga||{}; items=mapSearch(m.data).map(it=>({...it,r18:true})); total=m.total||0; last=m.lastPage||1;
+      $("r18Info").textContent="R-18 搜索「"+s.q+"」· 类型 "+({all:"全部",illust:"插画",manga:"漫画",ugoira:"动图"}[s.type]||s.type)+" · 共 "+total+" 条";
+    }
+    s.last=last||1;
+    syncPager("r18","第 "+s.page+" / "+s.last+" 页",s.page<=1,s.page>=s.last||!items.length);
+    if(!items.length){$("r18Grid").innerHTML='<div class="msg">没有找到 R-18 作品<span class="sub">可能账号未开启 R-18 显示，或筛选条件太窄</span></div>';return}
+    $("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"));
+  }catch(e){if(my!==r18Req)return;if(e.needLogin){r18Lock(e.message);return}$("r18Grid").innerHTML='<div class="msg err">R-18 加载失败：'+esc(shortMsg(e.message))+'</div>'}
+}
+function r18FilterChanged(){S.r18.order=$("rOrder").value;S.r18.type=$("rType").value;S.r18.scope=$("rScope").value;if(S.r18.q){S.r18.page=1;loadR18()}}
+$("rOrder").onchange=r18FilterChanged;$("rType").onchange=r18FilterChanged;$("rScope").onchange=r18FilterChanged;
+$("rWorkBtn").onclick=()=>{const id=$("rWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}openIllust(id,true)};
+$("rArtistBtn").onclick=()=>{const id=$("rArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id)};
 $("r18Enter").onclick=()=>{const p=$("r18Pass").value.trim();if(p!=="350234"){$("r18PassErr").textContent="密码不正确";$("r18Pass").focus();return}$("r18PassErr").textContent="";S.r18.on=true;$("r18Gate").classList.add("hidden");$("r18Content").classList.remove("hidden");loadR18()};
 $("r18Modes").onclick=e=>{const b=e.target.closest("[data-rmode]");if(!b)return;S.r18.mode=b.dataset.rmode;S.r18.q="";S.r18.page=1;$("r18Q").value="";document.querySelectorAll("#r18Modes button").forEach(x=>x.classList.toggle("active",x===b));loadR18()};
 $("r18Search").onsubmit=e=>{e.preventDefault();const q=$("r18Q").value.trim();S.r18.q=q;S.r18.page=1;loadR18()};$("r18Exit").onclick=()=>{S.r18.q="";S.r18.page=1;$("r18Q").value="";loadR18()};$("r18Prev").onclick=()=>{if(S.r18.page>1){S.r18.page--;loadR18()}};$("r18Next").onclick=()=>{S.r18.page++;loadR18()};
