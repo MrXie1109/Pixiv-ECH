@@ -13,3 +13,6 @@ android/build/
 reference/
 # local debug screenshots
 *.png
+
+*.sha256
+check_*.mjs

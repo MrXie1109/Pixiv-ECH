@@ -606,23 +606,35 @@ func cmdUI(w *wire, addr string, open bool) {
 			return
 		}
 		var src struct {
-			Error   bool   `json:"error"`
-			Message string `json:"message"`
-			Body    struct {
-				Illusts map[string]map[string]any `json:"illusts"`
-				Manga   map[string]map[string]any `json:"manga"`
-			} `json:"body"`
+			Error   bool           `json:"error"`
+			Message string         `json:"message"`
+			Body    map[string]any `json:"body"`
 		}
 		if err := json.Unmarshal(body, &src); err != nil {
 			writeJSONError(wr, 502, "解析画师作品失败")
 			return
 		}
-		items := make([]map[string]any, 0, len(src.Body.Illusts)+len(src.Body.Manga))
-		for _, m := range src.Body.Manga {
-			items = append(items, m)
+		if src.Error {
+			writeJSONError(wr, 502, src.Message)
+			return
 		}
-		for _, m := range src.Body.Illusts {
-			items = append(items, m)
+		items := make([]map[string]any, 0)
+		// Pixiv 的 illusts/manga 在有作品时是对象，没作品时有时返回 []。两种都兼容。
+		for _, key := range []string{"illusts", "manga"} {
+			switch t := src.Body[key].(type) {
+			case map[string]any:
+				for _, v := range t {
+					if m, ok := v.(map[string]any); ok {
+						items = append(items, m)
+					}
+				}
+			case []any:
+				for _, v := range t {
+					if m, ok := v.(map[string]any); ok {
+						items = append(items, m)
+					}
+				}
+			}
 		}
 		sort.SliceStable(items, func(i, j int) bool { return asString(items[i]["createDate"]) > asString(items[j]["createDate"]) })
 		userName, avatar := "", ""
