@@ -514,6 +514,10 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "bad id", 400)
 			return
 		}
+		// 用户主动点的「下载原图压缩包」属于前台任务：按高优先级拉取，不被其它图片请求饿死。
+		imgHighEnter()
+		defer imgHighLeave()
+
 		b, _, err := w.getBody("https://www.pixiv.net/ajax/illust/" + id)
 		if err != nil {
 			writeJSONError(wr, 502, cleanErr(err))
@@ -542,13 +546,14 @@ func cmdUI(w *wire, addr string, open bool) {
 			if su == "" {
 				su = meta.Body.Src
 			}
-			zb, _, err := w.fetchImagePrio(r.Context(), su, true)
+			zb, _, err := w.fetchImagePrio(r.Context(), su, false)
 			if err != nil {
 				writeJSONError(wr, 502, cleanErr(err))
 				return
 			}
 			wr.Header().Set("Content-Type", "application/zip")
 			wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
+			wr.Header().Set("Content-Length", strconv.Itoa(len(zb)))
 			_, _ = wr.Write(zb)
 			return
 		}
@@ -569,30 +574,32 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "no pages", 404)
 			return
 		}
-		// 多页原图并行下载（每张图内部再按 Range 分块跨边缘并行），全部拿到后打包。
-		type pageData struct {
+		// 流式 ZIP：先开始写响应，页面按顺序写入（浏览器马上开始下载并显示进度），
+		// 同时在后台并行预取后面的页面（最多 4 页同时在拉），每页内部再 16 并发分块。
+		wr.Header().Set("Content-Type", "application/zip")
+		wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
+		wr.WriteHeader(http.StatusOK)
+		zw := zip.NewWriter(wr)
+
+		type pageResult struct {
 			data []byte
 			err  error
 		}
-		results := make([]pageData, len(pages.Body))
+		results := make([]chan pageResult, len(pages.Body))
 		sem := make(chan struct{}, 4)
-		var wg sync.WaitGroup
 		for i, pg := range pages.Body {
-			wg.Add(1)
+			ch := make(chan pageResult, 1)
+			results[i] = ch
 			go func(i int, u string) {
-				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				data, _, err := w.fetchImagePrio(r.Context(), u, true)
-				results[i] = pageData{data: data, err: err}
+				data, _, err := w.fetchImagePrio(r.Context(), u, false)
+				ch <- pageResult{data: data, err: err}
 			}(i, pg.Urls.Original)
 		}
-		wg.Wait()
-		wr.Header().Set("Content-Type", "application/zip")
-		wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
-		zw := zip.NewWriter(wr)
 		for i, pg := range pages.Body {
-			if results[i].err != nil || len(results[i].data) == 0 {
+			r := <-results[i]
+			if r.err != nil || len(r.data) == 0 {
 				continue
 			}
 			ext := ".jpg"
@@ -604,7 +611,7 @@ func cmdUI(w *wire, addr string, open bool) {
 			}
 			fw, e := zw.Create(fmt.Sprintf("%s_p%d%s", id, i+1, ext))
 			if e == nil {
-				_, _ = fw.Write(results[i].data)
+				_, _ = fw.Write(r.data)
 			}
 		}
 		_ = zw.Close()
