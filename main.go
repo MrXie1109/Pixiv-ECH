@@ -1065,6 +1065,193 @@ feed:
 	return buf, ct, nil
 }
 
+// imageSize 用 Range: bytes=0-0 快速探测原图总大小（用于 ZIP 的 Content-Length 与进度条）。
+func (w *wire) imageSize(ctx context.Context, target string) (int64, error) {
+	req, err := w.newImageReqCtx(ctx, target, "bytes=0-0")
+	if err != nil {
+		return 0, err
+	}
+	resp, err := w.doLong(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+	if resp.StatusCode == 206 {
+		var a, b, total int64
+		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &a, &b, &total); err == nil && total > 0 {
+			return total, nil
+		}
+	}
+	if resp.StatusCode == 200 && resp.ContentLength > 0 {
+		return resp.ContentLength, nil
+	}
+	return 0, fmt.Errorf("image size probe HTTP %s", resp.Status)
+}
+
+// fetchImageStream 与 fetchImagePrio 相同的并行分块拉取，但把数据按顺序流式写入 out：
+// 第一块（64KiB）拿到就立刻写出，后续分块并行下载、按顺序落盘，不必等整张图下完。
+func (w *wire) fetchImageStream(ctx context.Context, target string, out io.Writer, flush func()) (int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	trs := w.imageTransports()
+	clients := make([]*http.Client, len(trs))
+	for i, tr := range trs {
+		clients[i] = &http.Client{Transport: tr, Timeout: 25 * time.Second}
+	}
+	var first []byte
+	var start, end, total int64
+	for attempt := 0; ; attempt++ {
+		if attempt >= 6 {
+			return 0, fmt.Errorf("首块多次超时/失败")
+		}
+		reqCtx, cancel2 := context.WithTimeout(ctx, 15*time.Second)
+		req, err := w.newImageReqCtx(reqCtx, target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
+		if err != nil {
+			cancel2()
+			return 0, err
+		}
+		var resp *http.Response
+		if attempt == 0 || len(clients) == 0 {
+			resp, err = w.doLong(req)
+		} else {
+			resp, err = clients[attempt%len(clients)].Do(req)
+		}
+		if err != nil {
+			cancel2()
+			if ctx.Err() != nil {
+				return 0, ctx.Err()
+			}
+			continue
+		}
+		if resp.StatusCode == 200 {
+			b, rerr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			cancel2()
+			if rerr != nil {
+				continue
+			}
+			first = b
+			start, end, total = 0, int64(len(b))-1, int64(len(b))
+			break
+		}
+		if resp.StatusCode != 206 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			_ = resp.Body.Close()
+			cancel2()
+			return 0, fmt.Errorf("image HTTP %s: %s", resp.Status, snippet(b))
+		}
+		_, _ = fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total)
+		b, rerr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		cancel2()
+		if rerr != nil {
+			continue
+		}
+		first = b
+		break
+	}
+	if total <= 0 {
+		total = int64(len(first))
+	}
+	n, err := out.Write(first)
+	if err != nil {
+		return int64(n), err
+	}
+	if flush != nil {
+		flush()
+	}
+	if total <= int64(len(first)) || total <= imageFirstChunk {
+		return int64(len(first)), nil
+	}
+	if len(clients) == 0 {
+		return int64(len(first)), fmt.Errorf("no transports")
+	}
+	// 分块：从 end+1 到 total-1，每块 1MiB
+	var starts []int64
+	var ends []int64
+	for pos := end + 1; pos < total; pos += imageChunkSize {
+		e := pos + imageChunkSize - 1
+		if e >= total {
+			e = total - 1
+		}
+		starts = append(starts, pos)
+		ends = append(ends, e)
+	}
+	chans := make([]chan []byte, len(starts))
+	for i := range chans {
+		chans[i] = make(chan []byte, 1)
+	}
+	jobs := make(chan int, len(starts))
+	for i := range starts {
+		jobs <- i
+	}
+	close(jobs)
+	workers := imageWorkers
+	if workers > len(clients)*3 {
+		workers = len(clients) * 3
+	}
+	if workers < 2 {
+		workers = 2
+	}
+	for wi := 0; wi < workers; wi++ {
+		go func(worker int) {
+			for idx := range jobs {
+				var data []byte
+				for attempt := 0; attempt < 4; attempt++ {
+					if ctx.Err() != nil {
+						break
+					}
+					cl := clients[(idx+worker+attempt)%len(clients)]
+					reqCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+					r, err := w.newImageReqCtx(reqCtx, target, fmt.Sprintf("bytes=%d-%d", starts[idx], ends[idx]))
+					if err == nil {
+						select {
+						case imageChunkSem <- struct{}{}:
+						case <-reqCtx.Done():
+						}
+						if reqCtx.Err() == nil {
+							rs, derr := cl.Do(r)
+							if derr == nil {
+								if rs.StatusCode == 206 {
+									d, rerr := io.ReadAll(rs.Body)
+									if rerr == nil && int64(len(d)) == ends[idx]-starts[idx]+1 {
+										data = d
+									}
+								}
+								_ = rs.Body.Close()
+							}
+							<-imageChunkSem
+						}
+					}
+					cancel()
+					if data != nil {
+						break
+					}
+				}
+				chans[idx] <- data
+			}
+		}(wi)
+	}
+	var written int64 = int64(len(first))
+	for i := range starts {
+		data := <-chans[i]
+		if data == nil {
+			return written, fmt.Errorf("分块 %d 下载失败", i)
+		}
+		n, werr := out.Write(data)
+		written += int64(n)
+		if flush != nil {
+			flush()
+		}
+		if werr != nil {
+			return written, werr
+		}
+	}
+	return written, nil
+}
+
 func cmdProbe(w *wire) {
 	body, _, err := w.getBody("https://www.pixiv.net/robots.txt")
 	if err != nil {

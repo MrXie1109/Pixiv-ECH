@@ -6,6 +6,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -373,6 +374,8 @@ func cmdUI(w *wire, addr string, open bool) {
 		return s
 	}
 
+	var zipMu sync.Mutex
+	zipBusy := map[string]bool{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(wr http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -514,6 +517,20 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "bad id", 400)
 			return
 		}
+		// 同一作品正在打包时，不重复开第二个任务（避免多份下载互相抢带宽）。
+		zipMu.Lock()
+		if zipBusy[id] {
+			zipMu.Unlock()
+			http.Error(wr, "该作品正在打包下载中，请等待当前下载完成后再试", http.StatusConflict)
+			return
+		}
+		zipBusy[id] = true
+		zipMu.Unlock()
+		defer func() {
+			zipMu.Lock()
+			delete(zipBusy, id)
+			zipMu.Unlock()
+		}()
 		// 用户主动点的「下载原图压缩包」属于前台任务：按高优先级拉取，不被其它图片请求饿死。
 		imgHighEnter()
 		defer imgHighLeave()
@@ -576,49 +593,104 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "no pages", 404)
 			return
 		}
-		// 流式 ZIP：先开始写响应，页面按顺序写入（浏览器马上开始下载并显示进度），
-		// 同时在后台并行预取后面的页面（最多 4 页同时在拉），每页内部再 16 并发分块。
+		// 先并行探测每页原图大小（Range: bytes=0-0），用来计算 ZIP 总大小 → 设置 Content-Length，
+		// 浏览器才能显示总大小和进度条。
+		extOf := func(u string) string {
+			low := strings.ToLower(u)
+			if strings.HasSuffix(low, ".png") {
+				return ".png"
+			}
+			if strings.HasSuffix(low, ".gif") {
+				return ".gif"
+			}
+			return ".jpg"
+		}
+		names := make([]string, len(pages.Body))
+		sizes := make([]int64, len(pages.Body))
+		for i, pg := range pages.Body {
+			names[i] = fmt.Sprintf("%s_p%d%s", id, i+1, extOf(pg.Urls.Original))
+		}
+		{
+			sem := make(chan struct{}, 8)
+			var wg sync.WaitGroup
+			for i := range pages.Body {
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					sem <- struct{}{}
+					defer func() { <-sem }()
+					sz, err := w.imageSize(r.Context(), pages.Body[i].Urls.Original)
+					if err == nil && sz > 0 {
+						sizes[i] = sz
+					}
+				}(i)
+			}
+			wg.Wait()
+		}
+		// Go archive/zip 用 Store + data descriptor 时每个文件的精确开销：
+		// local header 30 + 文件名 + 数据 + data descriptor 16；central directory 46 + 文件名；EOCD 22。
+		zipTotal := int64(22)
+		sizeKnown := true
+		for i := range pages.Body {
+			if sizes[i] <= 0 {
+				sizeKnown = false
+				break
+			}
+			zipTotal += int64(30+len(names[i])+int(sizes[i])+16) + int64(46+len(names[i]))
+		}
+		if sizeKnown {
+			wr.Header().Set("Content-Length", strconv.FormatInt(zipTotal, 10))
+		}
+		// 流式 ZIP：立刻 flush 响应头，浏览器马上开始下载并显示总大小/进度条。
+		// 第 1 页边下边写（拿到第一块就出字节）；其余页面并行下载，完成一页就立刻写入 ZIP
+		// （ZIP 条目顺序不影响解压），让进度条持续前进而不是等最慢的页。
 		wr.Header().Set("Content-Type", "application/zip")
 		wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
 		wr.WriteHeader(http.StatusOK)
-		zw := zip.NewWriter(wr)
-
-		type pageResult struct {
-			data []byte
-			err  error
+		flusher, _ := wr.(http.Flusher)
+		flushAll := func() {
+			if flusher != nil {
+				flusher.Flush()
+			}
 		}
-		results := make([]chan pageResult, len(pages.Body))
+		flushAll()
+		zw := zip.NewWriter(wr)
+		ctxZip, cancelZip := context.WithTimeout(r.Context(), 8*time.Minute)
+		defer cancelZip()
+		var zipWriteMu sync.Mutex
+		// 第 1 页：流式写入
+		if fw0, e0 := zw.CreateHeader(&zip.FileHeader{Name: names[0], Method: zip.Store}); e0 == nil {
+			t0 := time.Now()
+			n0, err0 := w.fetchImageStream(ctxZip, pages.Body[0].Urls.Original, fw0, flushAll)
+			accelLog("zip page 1 streamed bytes=%d err=%v dur=%s", n0, err0, time.Since(t0).Round(time.Millisecond))
+		}
+		// 其余页面并行下载，完成即写入
 		sem := make(chan struct{}, 4)
-		for i, pg := range pages.Body {
-			ch := make(chan pageResult, 1)
-			results[i] = ch
+		var wg sync.WaitGroup
+		for i := 1; i < len(pages.Body); i++ {
+			wg.Add(1)
 			go func(i int, u string) {
+				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
 				t0 := time.Now()
-				data, _, err := w.fetchImagePrio(r.Context(), u, false)
+				data, _, err := w.fetchImagePrio(ctxZip, u, false)
 				accelLog("zip page %d done bytes=%d err=%v dur=%s", i+1, len(data), err, time.Since(t0).Round(time.Millisecond))
-				ch <- pageResult{data: data, err: err}
-			}(i, pg.Urls.Original)
+				if err != nil || len(data) == 0 {
+					return
+				}
+				zipWriteMu.Lock()
+				fw, e := zw.CreateHeader(&zip.FileHeader{Name: names[i], Method: zip.Store})
+				if e == nil {
+					_, _ = fw.Write(data)
+				}
+				zipWriteMu.Unlock()
+				flushAll()
+			}(i, pages.Body[i].Urls.Original)
 		}
-		for i, pg := range pages.Body {
-			r := <-results[i]
-			if r.err != nil || len(r.data) == 0 {
-				continue
-			}
-			ext := ".jpg"
-			low := strings.ToLower(pg.Urls.Original)
-			if j := strings.LastIndex(low, ".png"); j >= 0 {
-				ext = ".png"
-			} else if j := strings.LastIndex(low, ".gif"); j >= 0 {
-				ext = ".gif"
-			}
-			fw, e := zw.Create(fmt.Sprintf("%s_p%d%s", id, i+1, ext))
-			if e == nil {
-				_, _ = fw.Write(r.data)
-			}
-		}
+		wg.Wait()
 		_ = zw.Close()
+		flushAll()
 		accelLog("zip done id=%s pages=%d dur=%s", id, len(pages.Body), time.Since(zipStart).Round(time.Millisecond))
 	})
 	mux.HandleFunc("/api/artist", func(wr http.ResponseWriter, r *http.Request) {
