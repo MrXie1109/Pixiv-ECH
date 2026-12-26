@@ -319,6 +319,23 @@ func writeJSONError(wr http.ResponseWriter, code int, msg string) {
 	_ = json.NewEncoder(wr).Encode(map[string]any{"error": msg})
 }
 
+// zipCapWriter 把流式写出的 ZIP 同时收集到内存，成功后可缓存供重复下载秒下。
+type zipCapWriter struct {
+	w   http.ResponseWriter
+	buf bytes.Buffer
+}
+
+func (c *zipCapWriter) Header() http.Header         { return c.w.Header() }
+func (c *zipCapWriter) WriteHeader(code int)        { c.w.WriteHeader(code) }
+func (c *zipCapWriter) Flush()                      { if f, ok := c.w.(http.Flusher); ok { f.Flush() } }
+func (c *zipCapWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	if n > 0 {
+		c.buf.Write(p[:n])
+	}
+	return n, err
+}
+
 func cmdUI(w *wire, addr string, open bool) {
 	cache := newUICache()
 	loginProxy, perr := newECHLoginProxy(w)
@@ -375,7 +392,8 @@ func cmdUI(w *wire, addr string, open bool) {
 	}
 
 	var zipMu sync.Mutex
-	zipBusy := map[string]bool{}
+	zipBusy := map[string]chan struct{}{}
+	zipCache := map[string][]byte{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(wr http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
@@ -517,20 +535,53 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "bad id", 400)
 			return
 		}
-		// 同一作品正在打包时，不重复开第二个任务（避免多份下载互相抢带宽）。
-		zipMu.Lock()
-		if zipBusy[id] {
-			zipMu.Unlock()
-			http.Error(wr, "该作品正在打包下载中，请等待当前下载完成后再试", http.StatusConflict)
-			return
+		serveZipBytes := func(data []byte) {
+			wr.Header().Set("Content-Type", "application/zip")
+			wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
+			wr.Header().Set("Content-Length", strconv.Itoa(len(data)))
+			_, _ = wr.Write(data)
 		}
-		zipBusy[id] = true
-		zipMu.Unlock()
+		// 同一作品打包好的 ZIP 缓存：再次点击直接秒下，不报错也不重复抢带宽。
+		// 如果同一作品正在打包：等它完成然后从缓存返回（不返回错误页）。
+		var myCh chan struct{}
+		for {
+			zipMu.Lock()
+			if data, ok := zipCache[id]; ok {
+				zipMu.Unlock()
+				serveZipBytes(data)
+				return
+			}
+			if ch := zipBusy[id]; ch != nil {
+				zipMu.Unlock()
+				select {
+				case <-ch:
+					continue
+				case <-r.Context().Done():
+					return
+				}
+			}
+			myCh = make(chan struct{})
+			zipBusy[id] = myCh
+			zipMu.Unlock()
+			break
+		}
 		defer func() {
 			zipMu.Lock()
-			delete(zipBusy, id)
+			if zipBusy[id] == myCh {
+				delete(zipBusy, id)
+			}
+			close(myCh)
 			zipMu.Unlock()
 		}()
+		capw := &zipCapWriter{w: wr}
+		wr = capw
+		var zipFailMu sync.Mutex
+		zipFailed := false
+		markFail := func() {
+			zipFailMu.Lock()
+			zipFailed = true
+			zipFailMu.Unlock()
+		}
 		// 用户主动点的「下载原图压缩包」属于前台任务：按高优先级拉取，不被其它图片请求饿死。
 		imgHighEnter()
 		defer imgHighLeave()
@@ -663,6 +714,11 @@ func cmdUI(w *wire, addr string, open bool) {
 			t0 := time.Now()
 			n0, err0 := w.fetchImageStream(ctxZip, pages.Body[0].Urls.Original, fw0, flushAll)
 			accelLog("zip page 1 streamed bytes=%d err=%v dur=%s", n0, err0, time.Since(t0).Round(time.Millisecond))
+			if err0 != nil {
+				markFail()
+			}
+		} else {
+			markFail()
 		}
 		// 其余页面并行下载，完成即写入
 		sem := make(chan struct{}, 4)
@@ -677,6 +733,7 @@ func cmdUI(w *wire, addr string, open bool) {
 				data, _, err := w.fetchImagePrio(ctxZip, u, false)
 				accelLog("zip page %d done bytes=%d err=%v dur=%s", i+1, len(data), err, time.Since(t0).Round(time.Millisecond))
 				if err != nil || len(data) == 0 {
+					markFail()
 					return
 				}
 				zipWriteMu.Lock()
@@ -692,6 +749,17 @@ func cmdUI(w *wire, addr string, open bool) {
 		_ = zw.Close()
 		flushAll()
 		accelLog("zip done id=%s pages=%d dur=%s", id, len(pages.Body), time.Since(zipStart).Round(time.Millisecond))
+		zipFailMu.Lock()
+		okAll := !zipFailed
+		zipFailMu.Unlock()
+		if okAll && capw.buf.Len() > 0 {
+			zipMu.Lock()
+			if len(zipCache) >= 3 {
+				zipCache = map[string][]byte{}
+			}
+			zipCache[id] = capw.buf.Bytes()
+			zipMu.Unlock()
+		}
 	})
 	mux.HandleFunc("/api/artist", func(wr http.ResponseWriter, r *http.Request) {
 		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
