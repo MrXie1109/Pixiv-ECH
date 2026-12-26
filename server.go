@@ -542,7 +542,7 @@ func cmdUI(w *wire, addr string, open bool) {
 			if su == "" {
 				su = meta.Body.Src
 			}
-			zb, _, err := w.fetchImage(su)
+			zb, _, err := w.fetchImagePrio(r.Context(), su, true)
 			if err != nil {
 				writeJSONError(wr, 502, cleanErr(err))
 				return
@@ -583,7 +583,7 @@ func cmdUI(w *wire, addr string, open bool) {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
-				data, _, err := w.fetchImage(u)
+				data, _, err := w.fetchImagePrio(r.Context(), u, true)
 				results[i] = pageData{data: data, err: err}
 			}(i, pg.Urls.Original)
 		}
@@ -825,7 +825,15 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "bad image url", 400)
 			return
 		}
-		data, ct, err := w.fetchImage(target)
+		// 优先级：prio=low 为原图/大图；其它（缩略图/小预览/未指定）为高优先级。
+		// 高优先级请求在跑时，低优先级分块会暂停；高优先级结束后自动续传。
+		low := r.URL.Query().Get("prio") == "low"
+		ctx := r.Context()
+		if !low {
+			imgHighEnter()
+			defer imgHighLeave()
+		}
+		data, ct, err := w.fetchImagePrio(ctx, target, low)
 		if err != nil {
 			http.Error(wr, err.Error(), 502)
 			return

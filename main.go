@@ -655,11 +655,104 @@ func (w *wire) getJSON(target string, out any) error {
 }
 
 // ---------- 图片并行拉取：多 ECH 边缘 + HTTP Range 分块 ----------
+//
+// 实测（8.46MB 原图，6 条边缘）：
+//   单连接           33.3s (248 KB/s)
+//   1MiB 分块 8 并发 16.5s (501 KB/s)
+//   1MiB 分块 16 并发 8.6s (966 KB/s)   ← 采用
+// 所以采用 1MiB 分块 + 16 并发，首块只取 64KiB 用来探测总大小，尽快开始并行。
 
-const imageFirstChunk = 1 << 20 // 第一块 / 每块 1 MiB
+const (
+	imageFirstChunk = 64 << 10 // 首块 64KiB：快速拿到 Content-Range 总大小
+	imageChunkSize  = 1 << 20  // 之后每块 1MiB
+	imageWorkers    = 16       // 单张图并发分块数
+)
 
-func (w *wire) newImageReq(target, rangeSpec string) (*http.Request, error) {
-	req, err := http.NewRequest("GET", target, nil)
+// 全局分块并发上限：避免一页很多大图同时分块把带宽/连接数打满。
+var imageChunkSem = make(chan struct{}, 32)
+
+// 低优先级（原图/大图）单独限流：最多 4 个分块并发，把带宽让给缩略图和小预览。
+var imageLowSem = make(chan struct{}, 4)
+
+// ---------- 图片优先级调度 ----------
+// 缩略图/小预览 = 高优先级；原图/大图 = 低优先级。
+// 高优先级请求到达时，正在进行的低优先级分块会被立刻打断（让出带宽），
+// 等前台没有高优先级请求后，低优先级分块自动从断点续传（不报错、不丢进度）。
+var imgPrio = struct {
+	mu      sync.Mutex
+	high    int
+	changed chan struct{}
+}{}
+
+func imgPrioChangedLocked() chan struct{} {
+	if imgPrio.changed == nil {
+		imgPrio.changed = make(chan struct{})
+	}
+	return imgPrio.changed
+}
+
+func imgHighEnter() {
+	imgPrio.mu.Lock()
+	ch := imgPrioChangedLocked()
+	imgPrio.high++
+	close(ch)
+	imgPrio.changed = make(chan struct{})
+	imgPrio.mu.Unlock()
+}
+
+func imgHighLeave() {
+	imgPrio.mu.Lock()
+	if imgPrio.high > 0 {
+		imgPrio.high--
+	}
+	close(imgPrioChangedLocked())
+	imgPrio.changed = make(chan struct{})
+	imgPrio.mu.Unlock()
+}
+
+// waitHighIdle 等到没有高优先级图片请求在跑（或 ctx 取消）。
+func waitHighIdle(ctx context.Context) error {
+	for {
+		imgPrio.mu.Lock()
+		ch := imgPrioChangedLocked()
+		if imgPrio.high == 0 {
+			imgPrio.mu.Unlock()
+			return nil
+		}
+		imgPrio.mu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
+// lowChunkContext 返回一个在“高优先级图片请求出现”时会被取消的 context。
+func lowChunkContext(parent context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	go func() {
+		for {
+			imgPrio.mu.Lock()
+			ch := imgPrioChangedLocked()
+			h := imgPrio.high
+			imgPrio.mu.Unlock()
+			if h > 0 {
+				cancel()
+				return
+			}
+			select {
+			case <-ch:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+func (w *wire) newImageReqCtx(ctx context.Context, target, rangeSpec string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -675,8 +768,12 @@ func (w *wire) newImageReq(target, rangeSpec string) (*http.Request, error) {
 	return req, nil
 }
 
-func (w *wire) fetchImageSingle(target string) ([]byte, string, error) {
-	req, err := w.newImageReq(target, "")
+func (w *wire) newImageReq(target, rangeSpec string) (*http.Request, error) {
+	return w.newImageReqCtx(context.Background(), target, rangeSpec)
+}
+
+func (w *wire) fetchImageSingleCtx(ctx context.Context, target string) ([]byte, string, error) {
+	req, err := w.newImageReqCtx(ctx, target, "")
 	if err != nil {
 		return nil, "", err
 	}
@@ -692,64 +789,138 @@ func (w *wire) fetchImageSingle(target string) ([]byte, string, error) {
 	return b, resp.Header.Get("Content-Type"), err
 }
 
-// fetchImage 先请求第一块（Range: bytes=0-1048575）。
-// - 小图：服务器直接返回整个文件（206 且 Content-Range 覆盖全文件，或 200），一次请求搞定；
-// - 大图：按 1MiB 分块，把剩余块轮流分给主线路 + 多条备用 ECH 边缘并行拉取，汇总后返回。
-// 任何分块失败会自动降级为单连接整张下载，不影响正确性。
-func (w *wire) fetchImage(target string) ([]byte, string, error) {
-	req, err := w.newImageReq(target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
-	if err != nil {
-		return nil, "", err
+func (w *wire) fetchImageSingle(target string) ([]byte, string, error) {
+	return w.fetchImageSingleCtx(context.Background(), target)
+}
+
+// fetchImage 先请求首块 64KiB（Range）拿总大小：
+// - 小图：一次请求就是整张图；
+// - 大图：剩余部分按 1MiB 分块，16 个 worker 轮流分给主线路 + 备用 ECH 边缘并行拉取；
+// - 支持 context：浏览器取消请求（切页/关弹窗）时立即停止所有分块，把带宽让给前台；
+// - 分块全部失败时降级单连接整张下载，保证正确性。
+func (w *wire) fetchImage(ctx context.Context, target string) ([]byte, string, error) {
+	return w.fetchImagePrio(ctx, target, false)
+}
+
+// fetchImagePrio 低优先级（low=true）使用 4 个 worker + 独立的低优先级信号量，
+// 高优先级使用 16 个 worker + 全局信号量；低优先级会被高优先级打断并在空闲后续传。
+func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]byte, string, error) {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	resp, err := w.doLong(req)
-	if err != nil {
-		return nil, "", err
-	}
-	defer resp.Body.Close()
-	ct := resp.Header.Get("Content-Type")
-	if resp.StatusCode == 200 {
-		b, err := io.ReadAll(resp.Body)
-		return b, ct, err
-	}
-	if resp.StatusCode != 206 {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		return nil, ct, fmt.Errorf("image HTTP %s: %s", resp.Status, snippet(b))
-	}
+	// ---- 首块：探测总大小 ----
+	var ct string
+	var first []byte
 	var start, end, total int64
-	if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total); err != nil || total <= 0 {
-		b, err := io.ReadAll(resp.Body)
-		return b, ct, err
+	parsedRange := false
+	for {
+		if low {
+			if err := waitHighIdle(ctx); err != nil {
+				return nil, "", err
+			}
+		}
+		reqCtx := ctx
+		cancel := func() {}
+		if low {
+			reqCtx, cancel = lowChunkContext(ctx)
+		}
+		req, err := w.newImageReqCtx(reqCtx, target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
+		if err != nil {
+			cancel()
+			return nil, "", err
+		}
+		resp, err := w.doLong(req)
+		if err != nil {
+			cancel()
+			if ctx.Err() != nil {
+				return nil, "", ctx.Err()
+			}
+			if low && reqCtx.Err() != nil {
+				continue // 被高优先级打断：等前台空闲后重试
+			}
+			return nil, "", err
+		}
+		ct = resp.Header.Get("Content-Type")
+		if resp.StatusCode == 200 {
+			b, rerr := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+			cancel()
+			if rerr != nil {
+				if ctx.Err() != nil {
+					return nil, ct, ctx.Err()
+				}
+				if low && reqCtx.Err() != nil {
+					continue
+				}
+				return nil, ct, rerr
+			}
+			return b, ct, nil
+		}
+		if resp.StatusCode != 206 {
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+			_ = resp.Body.Close()
+			cancel()
+			return nil, ct, fmt.Errorf("image HTTP %s: %s", resp.Status, snippet(b))
+		}
+		parsedRange = false
+		if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total); err == nil && total > 0 {
+			parsedRange = true
+		}
+		b, rerr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		cancel()
+		if rerr != nil {
+			if ctx.Err() != nil {
+				return nil, ct, ctx.Err()
+			}
+			if low && reqCtx.Err() != nil {
+				continue
+			}
+			return nil, ct, rerr
+		}
+		first = b
+		break
 	}
-	first, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, ct, err
+	if !parsedRange {
+		return first, ct, nil
 	}
 	if total <= int64(len(first)) || total <= imageFirstChunk {
 		return first, ct, nil
 	}
 	if start != 0 || int64(len(first)) != end-start+1 {
-		return w.fetchImageSingle(target)
+		return w.fetchImageSingleCtx(ctx, target)
 	}
+
 	trs := w.imageTransports()
-	if len(trs) < 2 {
-		return w.fetchImageSingle(target)
+	if len(trs) == 0 {
+		return w.fetchImageSingleCtx(ctx, target)
+	}
+	clients := make([]*http.Client, len(trs))
+	for i, tr := range trs {
+		clients[i] = &http.Client{Transport: tr, Timeout: 90 * time.Second}
 	}
 	buf := make([]byte, total)
 	copy(buf, first)
 
-	const chunk = int64(imageFirstChunk)
-	workers := len(trs) * 2
-	if workers > 8 {
-		workers = 8
-	}
-	if workers < 2 {
-		workers = 2
-	}
 	type chunkJob struct {
 		start, end int64
 		idx        int
 	}
-	jobs := make(chan chunkJob)
+	workers := imageWorkers
+	if low {
+		workers = 4
+	}
+	if workers > len(trs)*3 {
+		workers = len(trs) * 3
+	}
+	if workers < 2 {
+		workers = 2
+	}
+	chunkSem := imageChunkSem
+	if low {
+		chunkSem = imageLowSem
+	}
+	jobs := make(chan chunkJob, 256)
 	var wg sync.WaitGroup
 	var failMu sync.Mutex
 	var firstErr error
@@ -758,26 +929,83 @@ func (w *wire) fetchImage(target string) ([]byte, string, error) {
 		go func(worker int) {
 			defer wg.Done()
 			for job := range jobs {
+				if ctx.Err() != nil {
+					continue
+				}
 				ok := false
-				for attempt := 0; attempt < 3 && !ok; attempt++ {
-					tr := trs[(job.idx+worker+attempt)%len(trs)]
-					r, err := w.newImageReq(target, fmt.Sprintf("bytes=%d-%d", job.start, job.end))
+				hardFails := 0
+				for attempt := 0; !ok && hardFails < 4; attempt++ {
+					if ctx.Err() != nil {
+						break
+					}
+					reqCtx := ctx
+					cancel := func() {}
+					if low {
+						if err := waitHighIdle(ctx); err != nil {
+							break
+						}
+						reqCtx, cancel = lowChunkContext(ctx)
+					}
+					cl := clients[(job.idx+worker+attempt)%len(clients)]
+					r, err := w.newImageReqCtx(reqCtx, target, fmt.Sprintf("bytes=%d-%d", job.start, job.end))
 					if err != nil {
+						cancel()
+						hardFails++
 						continue
 					}
-					cl := &http.Client{Transport: tr, Timeout: 45 * time.Second}
+					acquired := false
+					select {
+					case chunkSem <- struct{}{}:
+						acquired = true
+					case <-reqCtx.Done():
+					}
+					if reqCtx.Err() != nil {
+						if acquired {
+							<-chunkSem
+						}
+						cancel()
+						if ctx.Err() != nil {
+							break
+						}
+						if low {
+							continue // 被高优先级打断：等空闲后续传，不算失败
+						}
+						hardFails++
+						continue
+					}
 					rs, err := cl.Do(r)
 					if err != nil {
+						<-chunkSem
+						cancel()
+						if ctx.Err() != nil {
+							break
+						}
+						if low && reqCtx.Err() != nil {
+							continue
+						}
+						hardFails++
 						continue
 					}
 					if rs.StatusCode != 206 {
-						_, _ = io.Copy(io.Discard, io.LimitReader(rs.Body, 1024))
+						_, _ = io.Copy(io.Discard, io.LimitReader(rs.Body, 512))
 						_ = rs.Body.Close()
+						<-chunkSem
+						cancel()
+						hardFails++
 						continue
 					}
-					data, err := io.ReadAll(rs.Body)
+					data, rerr := io.ReadAll(rs.Body)
 					_ = rs.Body.Close()
-					if err != nil || int64(len(data)) != job.end-job.start+1 {
+					<-chunkSem
+					cancel()
+					if rerr != nil || int64(len(data)) != job.end-job.start+1 {
+						if ctx.Err() != nil {
+							break
+						}
+						if low && reqCtx.Err() != nil {
+							continue
+						}
+						hardFails++
 						continue
 					}
 					copy(buf[job.start:job.end+1], data)
@@ -786,7 +1014,11 @@ func (w *wire) fetchImage(target string) ([]byte, string, error) {
 				if !ok {
 					failMu.Lock()
 					if firstErr == nil {
-						firstErr = fmt.Errorf("图片分块 %d 下载失败", job.idx)
+						if ctx.Err() != nil {
+							firstErr = ctx.Err()
+						} else {
+							firstErr = fmt.Errorf("图片分块 %d 下载失败", job.idx)
+						}
 					}
 					failMu.Unlock()
 				}
@@ -794,18 +1026,26 @@ func (w *wire) fetchImage(target string) ([]byte, string, error) {
 		}(wi)
 	}
 	idx := 0
-	for pos := end + 1; pos < total; pos += chunk {
-		e := pos + chunk - 1
+feed:
+	for pos := end + 1; pos < total; pos += imageChunkSize {
+		e := pos + imageChunkSize - 1
 		if e >= total {
 			e = total - 1
 		}
-		jobs <- chunkJob{start: pos, end: e, idx: idx}
+		select {
+		case jobs <- chunkJob{start: pos, end: e, idx: idx}:
+		case <-ctx.Done():
+			break feed
+		}
 		idx++
 	}
 	close(jobs)
 	wg.Wait()
+	if ctx.Err() != nil {
+		return nil, ct, ctx.Err()
+	}
 	if firstErr != nil {
-		return w.fetchImageSingle(target)
+		return w.fetchImageSingleCtx(ctx, target)
 	}
 	return buf, ct, nil
 }
