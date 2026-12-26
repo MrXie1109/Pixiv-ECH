@@ -808,12 +808,21 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	trs := w.imageTransports()
+	clients := make([]*http.Client, len(trs))
+	for i, tr := range trs {
+		clients[i] = &http.Client{Transport: tr, Timeout: 60 * time.Second}
+	}
 	// ---- 首块：探测总大小 ----
+	// 首块必须加超时：之前用无总超时的 imgClient，遇到卡住的边缘会一直挂住。
 	var ct string
 	var first []byte
 	var start, end, total int64
 	parsedRange := false
-	for {
+	for attempt := 0; ; attempt++ {
+		if attempt >= 8 {
+			return nil, "", fmt.Errorf("图片首块多次超时/失败")
+		}
 		if low {
 			if err := waitHighIdle(ctx); err != nil {
 				return nil, "", err
@@ -824,13 +833,21 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 		if low {
 			reqCtx, cancel = lowChunkContext(ctx)
 		}
-		req, err := w.newImageReqCtx(reqCtx, target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
+		reqCtx2, cancel2 := context.WithTimeout(reqCtx, 25*time.Second)
+		req, err := w.newImageReqCtx(reqCtx2, target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
 		if err != nil {
+			cancel2()
 			cancel()
 			return nil, "", err
 		}
-		resp, err := w.doLong(req)
+		var resp *http.Response
+		if attempt == 0 || len(clients) == 0 {
+			resp, err = w.doLong(req)
+		} else {
+			resp, err = clients[attempt%len(clients)].Do(req)
+		}
 		if err != nil {
+			cancel2()
 			cancel()
 			if ctx.Err() != nil {
 				return nil, "", ctx.Err()
@@ -838,12 +855,13 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 			if low && reqCtx.Err() != nil {
 				continue // 被高优先级打断：等前台空闲后重试
 			}
-			return nil, "", err
+			continue // 超时/网络错误：换一条线路重试
 		}
 		ct = resp.Header.Get("Content-Type")
 		if resp.StatusCode == 200 {
 			b, rerr := io.ReadAll(resp.Body)
 			_ = resp.Body.Close()
+			cancel2()
 			cancel()
 			if rerr != nil {
 				if ctx.Err() != nil {
@@ -852,13 +870,14 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 				if low && reqCtx.Err() != nil {
 					continue
 				}
-				return nil, ct, rerr
+				continue
 			}
 			return b, ct, nil
 		}
 		if resp.StatusCode != 206 {
 			b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 			_ = resp.Body.Close()
+			cancel2()
 			cancel()
 			return nil, ct, fmt.Errorf("image HTTP %s: %s", resp.Status, snippet(b))
 		}
@@ -868,6 +887,7 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 		}
 		b, rerr := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
+		cancel2()
 		cancel()
 		if rerr != nil {
 			if ctx.Err() != nil {
@@ -876,7 +896,7 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 			if low && reqCtx.Err() != nil {
 				continue
 			}
-			return nil, ct, rerr
+			continue
 		}
 		first = b
 		break
@@ -891,13 +911,8 @@ func (w *wire) fetchImagePrio(ctx context.Context, target string, low bool) ([]b
 		return w.fetchImageSingleCtx(ctx, target)
 	}
 
-	trs := w.imageTransports()
-	if len(trs) == 0 {
+	if len(clients) == 0 {
 		return w.fetchImageSingleCtx(ctx, target)
-	}
-	clients := make([]*http.Client, len(trs))
-	for i, tr := range trs {
-		clients[i] = &http.Client{Transport: tr, Timeout: 90 * time.Second}
 	}
 	buf := make([]byte, total)
 	copy(buf, first)

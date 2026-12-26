@@ -517,6 +517,8 @@ func cmdUI(w *wire, addr string, open bool) {
 		// 用户主动点的「下载原图压缩包」属于前台任务：按高优先级拉取，不被其它图片请求饿死。
 		imgHighEnter()
 		defer imgHighLeave()
+		zipStart := time.Now()
+		accelLog("zip start id=%s", id)
 
 		b, _, err := w.getBody("https://www.pixiv.net/ajax/illust/" + id)
 		if err != nil {
@@ -593,7 +595,9 @@ func cmdUI(w *wire, addr string, open bool) {
 			go func(i int, u string) {
 				sem <- struct{}{}
 				defer func() { <-sem }()
+				t0 := time.Now()
 				data, _, err := w.fetchImagePrio(r.Context(), u, false)
+				accelLog("zip page %d done bytes=%d err=%v dur=%s", i+1, len(data), err, time.Since(t0).Round(time.Millisecond))
 				ch <- pageResult{data: data, err: err}
 			}(i, pg.Urls.Original)
 		}
@@ -615,6 +619,7 @@ func cmdUI(w *wire, addr string, open bool) {
 			}
 		}
 		_ = zw.Close()
+		accelLog("zip done id=%s pages=%d dur=%s", id, len(pages.Body), time.Since(zipStart).Round(time.Millisecond))
 	})
 	mux.HandleFunc("/api/artist", func(wr http.ResponseWriter, r *http.Request) {
 		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
