@@ -97,6 +97,29 @@ main{max-width:1240px;padding-top:32px}.pt{font-size:26px;letter-spacing:-.4px}.
 .sheet,.dialog{border-radius:16px}.sheet{padding:24px 26px 30px}.x{background:#f2f5f9}.x:hover{background:#e8f5ff}
 .art-title{font-size:23px;letter-spacing:-.2px}.hero,.page{border-radius:12px}.hero{background:linear-gradient(135deg,#f8fafc,#f2f5f9)}
 @media(max-width:980px){.hin{gap:10px 14px}.nav button{padding:10px 12px;height:auto;line-height:normal}.filterbar{gap:8px}.filterbar label{font-size:11.5px}.r18search{padding:8px 10px}}
+
+/* ===== search history chips ===== */
+.sh-box{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 13px;background:#f8fbff;border:1px solid var(--line-soft);border-radius:14px;font-size:12px}
+.sh-head{display:flex;align-items:center;gap:8px;width:100%}
+.sh-title{font-size:12px;font-weight:700;color:#5b6677;white-space:nowrap;flex:0 0 auto}
+.sh-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:26px;flex:1}
+.sh-chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 4px 0 8px;border-radius:999px;background:#fff;border:1px solid #dce8f5;color:#2b3442;cursor:pointer;max-width:300px;transition:.15s}
+.sh-chip:hover{border-color:var(--blue);box-shadow:0 2px 8px rgba(0,150,250,.12)}
+.sh-chip .sh-tag{font-size:10.5px;font-weight:700;color:#2b8ce2;background:#e8f5ff;border-radius:999px;padding:1px 6px;white-space:nowrap}
+.sh-chip .sh-q{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:190px}
+.sh-chip .sh-cnt{font-size:10px;color:#9aa6b5}
+.sh-chip .sh-x{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;color:#9aa6b5;font-size:13px;line-height:1}
+.sh-chip .sh-x:hover{background:#ffe8ec;color:#e3413f}
+.sh-empty{color:#a5afbc;font-size:12px}
+.sh-clear{margin-left:auto;background:none;border:1px solid #e0e6ee;border-radius:999px;height:26px;padding:0 10px;font-size:11.5px;color:#8792a1}
+.sh-clear:hover{border-color:#ffc4d0;color:#e3413f;background:#fff5f7}
+.sh-box.r18{background:#fff8fa;border-color:#f6e0e5}
+.sh-box.r18 .sh-title{color:#8a5a64}
+.sh-box.r18 .sh-chip{border-color:#f3d3db;background:#fff}
+.sh-box.r18 .sh-chip:hover{border-color:var(--red);box-shadow:0 2px 8px rgba(255,64,96,.14)}
+.sh-box.r18 .sh-chip .sh-tag{color:#d9425e;background:#ffe8ee}
+.sh-chip.r18 .sh-tag{color:#d9425e;background:#ffe8ee}
+#allHistBox{margin-top:18px;margin-bottom:6px}
 </style></head>
 <body>
 <header class="header"><div class="hin">
@@ -112,6 +135,7 @@ main{max-width:1240px;padding-top:32px}.pt{font-size:26px;letter-spacing:-.4px}.
 <section id="p-recommend" class="panel hidden"><div class="ph"><div><h2 class="pt">为你推荐</h2><p class="ps" id="recInfo">根据本地浏览记录生成</p></div><div class="pager"><button id="recRefresh">重新生成</button></div></div><div id="recBased" class="rec-based hidden"></div><div class="grid" id="recGrid"></div></section>
 <section id="p-search" class="panel hidden">
   <div class="ph"><div><h2 class="pt" id="searchTitle">搜索</h2><p class="ps" id="searchInfo">在顶部搜索框输入关键词</p></div><div class="pager"><button id="searchPrev" disabled>上一页</button><span id="searchPageLabel"></span><button id="searchNext" disabled>下一页</button></div></div>
+  <div class="sh-box" id="searchHistBox"><span class="sh-title">搜索记录</span><div class="sh-chips" id="searchHist"></div></div>
   <div class="filterbar" id="searchFilters">
     <label>排序 <select id="fOrder"><option value="date_d">最新</option><option value="popular_d">热度（本地统计）</option><option value="popular_male_d">男性热度</option><option value="popular_female_d">女性热度</option><option value="date">最早</option></select></label>
     <label>类型 <select id="fType"><option value="all">全部</option><option value="illust">插画</option><option value="manga">漫画</option><option value="ugoira">动图</option><option value="novel">小说</option></select></label>
@@ -121,7 +145,7 @@ main{max-width:1240px;padding-top:32px}.pt{font-size:26px;letter-spacing:-.4px}.
   </div>
   <div class="grid" id="searchGrid"><div class="msg">输入关键词搜索插画<span class="sub">模糊搜索：标签 + 标题 + 简介合并、相关度重排</span></div></div>
 </section>
-<section id="p-me" class="panel hidden"><div class="ph"><div><h2 class="pt">浏览记录</h2><p class="ps" id="histInfo">本机浏览记录（不是登录账号）</p></div><div class="pager"><button id="histClear">清空记录</button></div></div><div class="account-card"><div class="ac-avatar">游</div><div><div class="ac-name" id="acName">本机浏览记录</div><div class="ac-id" id="acId"></div></div><div class="ac-stat"><b id="acCount">0</b><span>条浏览记录</span></div></div><div id="histList" class="hist-list"></div></section>
+<section id="p-me" class="panel hidden"><div class="ph"><div><h2 class="pt">浏览记录</h2><p class="ps" id="histInfo">本机浏览记录（不是登录账号）</p></div><div class="pager"><button id="histClear">清空记录</button></div></div><div class="account-card"><div class="ac-avatar">游</div><div><div class="ac-name" id="acName">本机浏览记录</div><div class="ac-id" id="acId"></div></div><div class="ac-stat"><b id="acCount">0</b><span>条浏览记录</span></div></div><div class="sh-box" id="allHistBox"><div class="sh-head"><span class="sh-title">搜索记录</span><button class="sh-clear" id="allHistClear" type="button">清空搜索记录</button></div><div class="sh-chips" id="allHist"></div></div><div id="histList" class="hist-list"></div></section>
 <section id="p-r18" class="panel hidden">
   <div id="r18Gate" class="gate">
     <div class="gate-orb"></div>
@@ -136,6 +160,7 @@ main{max-width:1240px;padding-top:32px}.pt{font-size:26px;letter-spacing:-.4px}.
     <div class="ph"><div><h2 class="pt r18-title"><span class="r18-chip">R-18</span>R-18 分区</h2><p class="ps" id="r18Info"></p></div><div class="pager"><button id="r18Prev" disabled>上一页</button><span id="r18PageLabel"></span><button id="r18Next">下一页</button></div></div>
     <div class="tabs red" id="r18Modes"><button data-rmode="daily" class="active">日榜</button><button data-rmode="weekly">周榜</button><button data-rmode="monthly">月榜</button><button data-rmode="rookie">新人</button></div>
     <form id="r18Search" class="r18search"><span class="r18search-ico">⌕</span><input id="r18Q" placeholder="搜索 R-18 作品（标签 / 标题 / 简介）…"><button class="btn r18btn small" type="submit">搜索</button><button class="btn ghost small" id="r18Exit" type="button">返回排行</button></form>
+    <div class="sh-box r18" id="r18HistBox"><span class="sh-title">搜索记录</span><div class="sh-chips" id="r18Hist"></div></div>
     <div class="filterbar r18filter" id="r18Filters">
       <label>排序 <select id="rOrder"><option value="date_d">最新</option><option value="popular_d">热度（本地统计）</option><option value="popular_male_d">男性热度</option><option value="popular_female_d">女性热度</option><option value="date">最早</option></select></label>
       <label>类型 <select id="rType"><option value="all">全部</option><option value="illust">插画</option><option value="manga">漫画</option><option value="ugoira">动图</option><option value="novel">小说</option></select></label>
@@ -165,11 +190,69 @@ function mapRank(data){return (data||[]).filter(it=>!it.illust_content_type||!(i
 function mapNovel(data){return (data||[]).map(it=>({id:String(it.id),title:it.title,userName:it.userName,userId:String(it.userId||""),url:it.url,avatar:it.profileImageUrl||"",pageCount:0,r18:Number(it.xRestrict||0)!==0,novel:true}))}
 function cardHTML(it){const av=it.avatar?`<img class="avatar" loading="lazy" src="${imgURL(it.avatar)}" alt="">`:`<span class="avatar ph">${esc((it.userName||"?").slice(0,1))}</span>`;return `<article class="card" data-id="${esc(it.id)}" data-kind="${it.novel?"novel":""}" data-r18="${it.r18?1:0}"><div class="thumb"><img loading="lazy" src="${imgURL(it.url)}" alt="">${it.novel?'<span class="pb">小说</span>':it.pageCount>1?`<span class="pb">${it.pageCount}P</span>`:""}${it.r18?'<span class="r18b">R-18</span>':""}</div><div class="meta"><h3 class="title">${esc(it.title||"无标题")}</h3><div class="author">${av}<span class="an" data-uid="${esc(it.userId||"")}" title="看画师作品">${esc(it.userName||"")}</span></div></div></article>`}
 function sk(el,n=12){el.innerHTML=Array.from({length:n},()=>'<div class="skeleton"></div>').join("")}
-function bind(grid){grid.onclick=e=>{const au=e.target.closest(".an");if(au&&au.dataset.uid){e.stopPropagation();openArtist(au.dataset.uid, grid.id==="r18Grid");return}const c=e.target.closest(".card");if(!c)return;if(c.dataset.kind==="novel")openNovel(c.dataset.id);else openIllust(c.dataset.id,c.dataset.r18==="1")}}
-function setTab(tab){S.tab=tab;document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["rank","recommend","search","me","r18"].forEach(t=>$("p-"+t).classList.toggle("hidden",t!==tab));if(tab==="recommend")loadRec();if(tab==="me")loadHist();if(tab==="r18"&&S.r18.on)loadR18();if(tab==="search")$("q").focus()}
+function bind(grid){grid.onclick=e=>{const au=e.target.closest(".an");if(au&&au.dataset.uid){e.stopPropagation();openArtist(au.dataset.uid, grid.id==="r18Grid", au.textContent);return}const c=e.target.closest(".card");if(!c)return;if(c.dataset.kind==="novel")openNovel(c.dataset.id);else openIllust(c.dataset.id,c.dataset.r18==="1")}}
+function setTab(tab){S.tab=tab;document.querySelectorAll("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));["rank","recommend","search","me","r18"].forEach(t=>$("p-"+t).classList.toggle("hidden",t!==tab));if(tab==="recommend")loadRec();if(tab==="me"){loadHist();loadSearchHistory()}if(tab==="r18"&&S.r18.on)loadR18();if(tab==="search")$("q").focus()}
 $("nav").onclick=e=>{const b=e.target.closest("[data-tab]");if(b)setTab(b.dataset.tab)};$("logoBtn").onclick=()=>setTab("rank");
 fetch("/api/state").then(r=>r.json()).then(j=>{$("dot").classList.add("ok");$("sip").textContent="ECH · "+j.ip}).catch(()=>{$("dot").classList.add("bad");$("sip").textContent="连接失败"});
 function syncPager(p,labelText,prevDis,nextDis){for(const suf of ["","B"]){const el=$(p+"PageLabel"+suf);if(el)el.textContent=labelText;const pr=$(p+"Prev"+suf);if(pr)pr.disabled=prevDis;const nx=$(p+"Next"+suf);if(nx)nx.disabled=nextDis}}
+/* search history */
+let SH=[];
+function shTagName(it){if(it.mode==="artist")return "画师";if(it.mode==="work")return "作品";if(it.type==="novel")return "小说";return "关键词"}
+function shShowText(it){if(it.mode==="artist")return it.label?it.label+" ("+it.q+")":it.q;if(it.mode==="work")return "#"+it.q;return it.q}
+function shRender(el,items,showZone){
+  if(!el)return;
+  if(!items.length){el.innerHTML='<span class="sh-empty">暂无搜索记录</span>';return}
+  el.innerHTML=items.map(it=>{
+    const i=SH.indexOf(it);
+    return `<span class="sh-chip${it.zone==="r18"?" r18":""}" data-sh="${i}" title="点击重新搜索"><span class="sh-tag">${showZone&&it.zone==="r18"?"R18 · ":""}${esc(shTagName(it))}</span><span class="sh-q">${esc(shShowText(it))}</span>${it.count>1?`<span class="sh-cnt">${it.count}</span>`:""}<span class="sh-x" data-shx="${i}" title="删除这条记录">×</span></span>`;
+  }).join("");
+}
+function renderSearchHistory(){
+  shRender($("searchHist"),SH.filter(it=>it.zone!=="r18"),false);
+  shRender($("r18Hist"),SH.filter(it=>it.zone==="r18"),false);
+  shRender($("allHist"),SH,true);
+}
+async function loadSearchHistory(){try{const j=await getJSON("/api/search-history");SH=j.items||[];renderSearchHistory()}catch(e){}}
+async function recordSearch(it){
+  if(!it||!String(it.q||"").trim())return;
+  const item={zone:it.zone||"normal",mode:it.mode||"keyword",q:String(it.q).trim(),type:it.type||"",order:it.order||"",scope:it.scope||"",label:it.label||""};
+  try{const j=await postJSON("/api/search-history",item);SH=j.items||[];renderSearchHistory()}catch(e){}
+}
+async function deleteSearchHistory(it){try{const j=await postJSON("/api/search-history/delete",it);SH=j.items||[];renderSearchHistory()}catch(e){}}
+async function clearSearchHistory(){try{const j=await postJSON("/api/search-history/clear",{});SH=j.items||[];renderSearchHistory()}catch(e){}}
+function rerunSearch(it){
+  if(!it)return;
+  const r18=it.zone==="r18";
+  if(r18){
+    if(!S.r18.on){setTab("r18");$("r18PassErr").textContent="请先输入 R-18 分区密码，再点搜索记录";return}
+    setTab("r18");
+    if(it.mode==="artist"){$("rArtistId").value=it.q;openArtist(it.q,true,it.label||"")}
+    else if(it.mode==="work"){$("rWorkId").value=it.q;recordSearch({q:it.q,zone:"r18",mode:"work"});openIllust(it.q,true)}
+    else{
+      S.r18.q=it.q;S.r18.page=1;S.r18.order=it.order||"date_d";S.r18.type=it.type||"all";S.r18.scope=it.scope||"all";
+      $("r18Q").value=it.q;$("rOrder").value=S.r18.order;$("rType").value=S.r18.type;$("rScope").value=S.r18.scope;
+      recordSearch({q:it.q,zone:"r18",mode:"keyword",type:S.r18.type,order:S.r18.order,scope:S.r18.scope});
+      loadR18();
+    }
+  }else{
+    setTab("search");
+    if(it.mode==="artist"){$("fArtistId").value=it.q;openArtist(it.q,false,it.label||"")}
+    else if(it.mode==="work"){$("fWorkId").value=it.q;$("searchTitle").textContent="作品 ID "+it.q;$("searchInfo").textContent="作品 ID "+it.q;recordSearch({q:it.q,zone:"normal",mode:"work"});openIllust(it.q,false)}
+    else{
+      S.q=it.q;S.spage=1;S.order=it.order||"date_d";S.type=it.type||"all";S.scope=it.scope||"all";
+      $("q").value=it.q;$("fOrder").value=S.order;$("fType").value=S.type;$("fScope").value=S.scope;
+      recordSearch({q:it.q,zone:"normal",mode:"keyword",type:S.type,order:S.order,scope:S.scope});
+      loadSearch();
+    }
+  }
+}
+document.addEventListener("click",e=>{
+  const x=e.target.closest("[data-shx]");
+  if(x){e.preventDefault();e.stopPropagation();const it=SH[+x.dataset.shx];if(it)deleteSearchHistory(it);return}
+  const c=e.target.closest("[data-sh]");
+  if(c){e.preventDefault();e.stopPropagation();const it=SH[+c.dataset.sh];if(it)rerunSearch(it)}
+});
+$("allHistClear").onclick=()=>{if(!confirm("清空全部搜索记录？"))return;clearSearchHistory()};
 /* rank */
 let rankReq=0;async function loadRank(){const my=++rankReq;sk($("rankGrid"));$("rankInfo").textContent="加载中…";try{const j=await getJSON("/api/rank?mode="+S.mode+"&page="+S.page);if(my!==rankReq)return;const items=mapRank(j.contents);if(!items.length){$("rankGrid").innerHTML='<div class="msg">这一页没有内容</div>';return}$("rankGrid").innerHTML=items.map(cardHTML).join("");bind($("rankGrid"));$("rankInfo").textContent=(j.date||"")+" · 点击作品查看详情";syncPager("rank","第 "+S.page+" 页",S.page<=1,false)}catch(e){if(my===rankReq)$("rankGrid").innerHTML='<div class="msg err">加载失败：'+esc(shortMsg(e.message))+'</div>'}}
 $("modes").onclick=e=>{const b=e.target.closest("[data-mode]");if(!b)return;S.mode=b.dataset.mode;S.page=1;document.querySelectorAll("#modes button").forEach(x=>x.classList.toggle("active",x===b));loadRank()};
@@ -199,14 +282,15 @@ async function loadSearch(){
     $("searchGrid").innerHTML=items.map(cardHTML).join(""); bind($("searchGrid"));
   }catch(e){if(my===searchReq)$("searchGrid").innerHTML='<div class="msg err">搜索失败：'+esc(shortMsg(e.message))+'</div>'}
 }
-$("gsearch").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return;S.q=q;S.spage=1;setTab("search");loadSearch()};
+$("gsearch").onsubmit=e=>{e.preventDefault();const q=$("q").value.trim();if(!q)return;S.q=q;S.spage=1;setTab("search");loadSearch();recordSearch({q,zone:"normal",mode:"keyword",type:S.type,order:S.order,scope:S.scope})};
 $("searchPrev").onclick=()=>{if(S.spage>1){S.spage--;loadSearch();scrollTo(0,0)}};$("searchNext").onclick=()=>{if(S.spage<S.slast){S.spage++;loadSearch();scrollTo(0,0)}};
-function onFilterChange(){S.order=$("fOrder").value;S.type=$("fType").value;S.scope=$("fScope").value;if(S.q){S.spage=1;loadSearch()}}
+function onFilterChange(){S.order=$("fOrder").value;S.type=$("fType").value;S.scope=$("fScope").value;if(S.q){S.spage=1;loadSearch();recordSearch({q:S.q,zone:"normal",mode:"keyword",type:S.type,order:S.order,scope:S.scope})}}
 $("fOrder").onchange=onFilterChange;$("fType").onchange=onFilterChange;$("fScope").onchange=onFilterChange;
-$("fWorkBtn").onclick=()=>{const id=$("fWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}setTab("search");$("searchTitle").textContent="作品 ID "+id;$("searchInfo").textContent="作品 ID "+id;openIllust(id,false)};
+$("fWorkBtn").onclick=()=>{const id=$("fWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}setTab("search");$("searchTitle").textContent="作品 ID "+id;$("searchInfo").textContent="作品 ID "+id;recordSearch({q:id,zone:"normal",mode:"work"});openIllust(id,false)};
 $("fArtistBtn").onclick=()=>{const id=$("fArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id)};
-async function openArtist(id,isR18){
+async function openArtist(id,isR18,artistName){
   const r18=!!isR18;
+  recordSearch({q:id,zone:r18?"r18":"normal",mode:"artist",label:artistName||""});
   let my;
   if(r18){
     S.r18.q=""; S.r18.page=1; $("r18Q").value="";
@@ -253,7 +337,7 @@ async function openNovel(id){
 }
 /* recommend */
 let recReq=0;async function loadRec(){const my=++recReq;sk($("recGrid"));$("recInfo").textContent="正在根据浏览记录生成推荐…";$("recBased").classList.add("hidden");try{const j=await getJSON("/api/recommend");if(my!==recReq)return;const b=j.body||{},items=mapSearch((b.illustManga||{}).data).map(it=>({...it,r18:false}));if(b.needHistory){$("recInfo").textContent="还没有浏览记录";$("recGrid").innerHTML='<div class="msg">先随便看几部作品，回来后这里就会根据你的口味推荐<span class="sub">推荐只依据本地浏览记录，不会上传</span></div>';return}$("recInfo").textContent="依据 "+(b.historyCount||0)+" 条本地浏览记录生成 · 仅本地计算";const tags=(b.basedOn||{}).tags||[];if(tags.length){$("recBased").classList.remove("hidden");$("recBased").innerHTML='<span class="rec-label">你的口味</span>'+tags.map(t=>'<button class="tag" data-rq="'+esc(t.tag)+'"><i>#</i>'+esc(t.tag)+'</button>').join("")}if(!items.length){$("recGrid").innerHTML='<div class="msg">'+esc(b.reason||"暂时没有新的推荐作品")+'</div>';return}$("recGrid").innerHTML=items.map(cardHTML).join("");bind($("recGrid"))}catch(e){if(my===recReq)$("recGrid").innerHTML='<div class="msg err">推荐加载失败：'+esc(shortMsg(e.message))+'</div>'}}
-$("recRefresh").onclick=loadRec;$("recBased").onclick=e=>{const b=e.target.closest("[data-rq]");if(!b)return;S.q=b.dataset.rq;$("q").value=S.q;S.spage=1;setTab("search");loadSearch()};
+$("recRefresh").onclick=loadRec;$("recBased").onclick=e=>{const b=e.target.closest("[data-rq]");if(!b)return;S.q=b.dataset.rq;$("q").value=S.q;S.spage=1;setTab("search");loadSearch();recordSearch({q:S.q,zone:"normal",mode:"keyword",type:S.type,order:S.order,scope:S.scope})};
 /* history */
 function fmtT(s){const d=new Date(s);if(isNaN(d))return "";const x=(Date.now()-d)/1000;if(x<60)return "刚刚";if(x<3600)return Math.floor(x/60)+" 分钟前";if(x<86400)return Math.floor(x/3600)+" 小时前";if(x<604800)return Math.floor(x/86400)+" 天前";return d.toLocaleDateString()}
 function renderHist(acc){if(acc)ACCOUNT=acc;const h=ACCOUNT.history||[];$("acName").textContent="本机浏览记录";$("acId").textContent="只用于本地浏览历史与推荐（不是 Pixiv 登录账号；登录状态见右上角）";$("acCount").textContent=h.length;$("histInfo").textContent="本机浏览记录 · 共 "+h.length+" 条浏览记录 · 仅保存在本机";if(!h.length){$("histList").innerHTML='<div class="msg">还没有浏览记录，去排行榜看几部作品吧<span class="sub">R-18 分区的内容不会记入</span></div>';return}$("histList").innerHTML=h.map(it=>`<div class="hist-item" data-hid="${esc(it.id)}"><div class="hist-thumb">${it.thumb?'<img loading="lazy" src="'+imgURL(it.thumb)+'" alt="">':""}</div><div class="hist-main"><div class="hist-title">${esc(it.title||"无标题")}</div><div class="hist-sub">${esc(it.userName||"")} · 浏览 ${it.count||1} 次 · ${esc(fmtT(it.viewedAt))}</div></div><button class="hist-del" data-hdel="${esc(it.id)}">删除</button></div>`).join("")}
@@ -294,13 +378,13 @@ async function loadR18(){
     $("r18Grid").innerHTML=items.map(cardHTML).join("");bind($("r18Grid"));
   }catch(e){if(my!==r18Req)return;if(e.needLogin){r18Lock(e.message);return}$("r18Grid").innerHTML='<div class="msg err">R-18 加载失败：'+esc(shortMsg(e.message))+'</div>'}
 }
-function r18FilterChanged(){S.r18.order=$("rOrder").value;S.r18.type=$("rType").value;S.r18.scope=$("rScope").value;if(S.r18.q){S.r18.page=1;loadR18()}}
+function r18FilterChanged(){S.r18.order=$("rOrder").value;S.r18.type=$("rType").value;S.r18.scope=$("rScope").value;if(S.r18.q){S.r18.page=1;loadR18();recordSearch({q:S.r18.q,zone:"r18",mode:"keyword",type:S.r18.type,order:S.r18.order,scope:S.r18.scope})}}
 $("rOrder").onchange=r18FilterChanged;$("rType").onchange=r18FilterChanged;$("rScope").onchange=r18FilterChanged;
-$("rWorkBtn").onclick=()=>{const id=$("rWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}openIllust(id,true)};
+$("rWorkBtn").onclick=()=>{const id=$("rWorkId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字作品ID");return}recordSearch({q:id,zone:"r18",mode:"work"});openIllust(id,true)};
 $("rArtistBtn").onclick=()=>{const id=$("rArtistId").value.trim();if(!/^\d+$/.test(id)){alert("请输入数字画师ID");return}openArtist(id,true)};
 $("r18Enter").onclick=()=>{const p=$("r18Pass").value.trim();if(p!=="350234"){$("r18PassErr").textContent="密码不正确";$("r18Pass").focus();return}$("r18PassErr").textContent="";S.r18.on=true;$("r18Gate").classList.add("hidden");$("r18Content").classList.remove("hidden");loadR18()};
 $("r18Modes").onclick=e=>{const b=e.target.closest("[data-rmode]");if(!b)return;S.r18.mode=b.dataset.rmode;S.r18.q="";S.r18.page=1;$("r18Q").value="";document.querySelectorAll("#r18Modes button").forEach(x=>x.classList.toggle("active",x===b));loadR18()};
-$("r18Search").onsubmit=e=>{e.preventDefault();const q=$("r18Q").value.trim();S.r18.q=q;S.r18.page=1;loadR18()};$("r18Exit").onclick=()=>{S.r18.q="";S.r18.page=1;$("r18Q").value="";loadR18()};$("r18Prev").onclick=()=>{if(S.r18.page>1){S.r18.page--;loadR18()}};$("r18Next").onclick=()=>{S.r18.page++;loadR18()};
+$("r18Search").onsubmit=e=>{e.preventDefault();const q=$("r18Q").value.trim();if(!q){S.r18.q="";S.r18.page=1;loadR18();return}S.r18.q=q;S.r18.page=1;loadR18();recordSearch({q,zone:"r18",mode:"keyword",type:S.r18.type,order:S.r18.order,scope:S.r18.scope})};$("r18Exit").onclick=()=>{S.r18.q="";S.r18.page=1;$("r18Q").value="";loadR18()};$("r18Prev").onclick=()=>{if(S.r18.page>1){S.r18.page--;loadR18()}};$("r18Next").onclick=()=>{S.r18.page++;loadR18()};
 /* login modal */
 let pollTimer=null;function setLoginUI(j){const b=$("loginBtn");if(j&&j.loggedIn){b.classList.add("in");b.textContent="已登录";$("loginStatus").className="login-status ok";$("loginStatus").textContent="已登录 Pixiv"+(j.userId?"（用户 ID "+j.userId+"）":"")+(j.premium?" · 大会员":"")}else if(j&&j.set){b.classList.remove("in");b.textContent="登录";$("loginStatus").className="login-status bad";$("loginStatus").textContent="Cookie 已保存但验证未通过，可能已过期"}else{b.classList.remove("in");b.textContent="登录";$("loginStatus").className="login-status";$("loginStatus").textContent="当前未登录（只能浏览公开内容）"}}
 async function checkLogin(force){try{const j=await getJSON("/api/cookie"+(force?"?refresh=1":""));setLoginUI(j);return j}catch(e){return null}}
@@ -347,7 +431,7 @@ function lbShow(i){if(!LB.pages.length)return;LB.idx=(i+LB.pages.length)%LB.page
 function openLb(pages,i){LB.pages=pages;lightbox.classList.remove("hidden");lbShow(i||0)}function closeLb(){LB.seq++;lightbox.classList.add("hidden");$("lbImg").removeAttribute("src");LB.pages=[]}
 $("lbPrev").onclick=e=>{e.stopPropagation();lbShow(LB.idx-1)};$("lbNext").onclick=e=>{e.stopPropagation();lbShow(LB.idx+1)};function lbZoom(d){LB.z=Math.max(.5,Math.min(6,LB.z+d));if(LB.z<=1){LB.tx=LB.ty=0}lbApply()}$("lbZoomIn").onclick=()=>lbZoom(.5);$("lbZoomOut").onclick=()=>lbZoom(-.5);
 const stage=$("lbStage");stage.addEventListener("wheel",e=>{if(lightbox.classList.contains("hidden"))return;e.preventDefault();lbZoom(e.deltaY<0?.25:-.25)},{passive:false});stage.addEventListener("pointerdown",e=>{if(e.button!==0)return;LB.drag=true;LB.sx=e.clientX;LB.sy=e.clientY;LB.ox=LB.tx;LB.oy=LB.ty;LB.moved=false;try{stage.setPointerCapture(e.pointerId)}catch(_){}});stage.addEventListener("pointermove",e=>{if(!LB.drag)return;const dx=e.clientX-LB.sx,dy=e.clientY-LB.sy;if(Math.abs(dx)+Math.abs(dy)>4)LB.moved=true;if(LB.z>1){LB.tx=LB.ox+dx;LB.ty=LB.oy+dy;lbApply()}});stage.addEventListener("pointerup",()=>{if(!LB.drag)return;LB.drag=false;if(!LB.moved){if(LB.z>1){LB.z=1;LB.tx=LB.ty=0}else{LB.z=2}lbApply()}});stage.addEventListener("dblclick",()=>{LB.z=1;LB.tx=LB.ty=0;lbApply()});
-async function openIllust(id,isR18){const my=++detailReq;detail.classList.remove("hidden");document.body.style.overflow="hidden";$("detailBody").innerHTML='<div class="msg"><span class="spinner"></span>正在读取作品…</div>';try{const [d,p]=await Promise.all([getJSON("/api/illust?id="+id),getJSON("/api/pages?id="+id)]);if(my!==detailReq)return;if(d.error)throw new Error(d.message||"获取作品失败");const b=d.body||{},pages=p.body||[],tags=((b.tags||{}).tags||[]).map(t=>t.tag),fu=(pages[0]||{}).urls||{},hero=fu.regular||fu.original||(b.urls||{}).regular||"",small=fu.small||fu.thumb||"";CURP=pages;const pageCards=pages.map((pg,i)=>{const u=pg.urls||{},orig=u.original||u.regular||"";return `<div class="page" data-pg="${i}"><img loading="lazy" src="${imgURL(u.thumb||u.small||u.regular||"")}" alt=""><div class="bar"><span>第 ${i+1} 页 · ${pg.width||"?"}×${pg.height||"?"}</span><a href="${dlURL(orig)}" download>下载</a></div></div>`}).join("");$("detailBody").innerHTML=`<div class="art-grid"><div><div class="hero"><img id="heroImg" src="${imgURL(small||hero)}" alt=""><span class="zh">点击查看大图 · 共 ${pages.length} 页</span></div><div class="pages-block"><h4>全部页面（${pages.length} 页）</h4><div class="pages">${pageCards}</div></div></div><aside><h2 class="art-title">${esc(b.illustTitle||"无标题")}</h2><div class="art-author"><span class="avatar ph">${esc((b.userName||"?").slice(0,1))}</span><div><div class="name">${esc(b.userName||"")}</div><div class="uid">画师 ID ${esc(b.userId||"")}</div></div></div><div class="actions">${pages.length?`<a class="btn primary" href="${dlURL((pages[0].urls||{}).original||hero)}" download>下载第 1 页原图</a>`:""}</div><div class="facts"><span>页数 <b>${pages.length||b.pageCount||"?"}</b></span><span>尺寸 <b>${b.width||"?"}×${b.height||"?"}</b></span><span>发布于 <b>${esc((b.createDate||"").replace("T"," ").replace("+00:00"," UTC"))}</b></span></div>${tags.length?'<div class="tags">'+tags.map(t=>'<span class="tag"><i>#</i>'+esc(t)+'</span>').join("")+'</div>':""}${b.description?'<div class="desc">'+esc(fmtDesc(b.description))+'</div>':""}</aside></div>`;
+async function openIllust(id,isR18){const my=++detailReq;detail.classList.remove("hidden");document.body.style.overflow="hidden";$("detailBody").innerHTML='<div class="msg"><span class="spinner"></span>正在读取作品…</div>';try{const [d,p]=await Promise.all([getJSON("/api/illust?id="+id),getJSON("/api/pages?id="+id)]);if(my!==detailReq)return;if(d.error)throw new Error(d.message||"获取作品失败");const b=d.body||{},pages=p.body||[],tags=((b.tags||{}).tags||[]).map(t=>t.tag),fu=(pages[0]||{}).urls||{},hero=fu.regular||fu.original||(b.urls||{}).regular||"",small=fu.small||fu.thumb||"";CURP=pages;const pageCards=pages.map((pg,i)=>{const u=pg.urls||{},orig=u.original||u.regular||"";return `<div class="page" data-pg="${i}"><img loading="lazy" src="${imgURL(u.thumb||u.small||u.regular||"")}" alt=""><div class="bar"><span>第 ${i+1} 页 · ${pg.width||"?"}×${pg.height||"?"}</span><a href="${dlURL(orig)}" download>下载</a></div></div>`}).join("");$("detailBody").innerHTML=`<div class="art-grid"><div><div class="hero"><img id="heroImg" src="${imgURL(small||hero)}" alt=""><span class="zh">点击查看大图 · 共 ${pages.length} 页</span></div><div class="pages-block"><h4>全部页面（${pages.length} 页）</h4><div class="pages">${pageCards}</div></div></div><aside><h2 class="art-title">${esc(b.illustTitle||"无标题")}</h2><div class="art-author"><span class="avatar ph">${esc((b.userName||"?").slice(0,1))}</span><div><div class="name">${esc(b.userName||"")}</div><div class="uid">画师 ID ${esc(b.userId||"")}</div></div></div><div class="actions"><a class="btn primary" href="/api/zip?id=${encodeURIComponent(b.illustId||id)}" download>下载原图压缩包</a></div><div class="facts"><span>页数 <b>${pages.length||b.pageCount||"?"}</b></span><span>尺寸 <b>${b.width||"?"}×${b.height||"?"}</b></span><span>发布于 <b>${esc((b.createDate||"").replace("T"," ").replace("+00:00"," UTC"))}</b></span></div>${tags.length?'<div class="tags">'+tags.map(t=>'<span class="tag"><i>#</i>'+esc(t)+'</span>').join("")+'</div>':""}${b.description?'<div class="desc">'+esc(fmtDesc(b.description))+'</div>':""}</aside></div>`;
 const he=$("heroImg");if(he&&small&&hero&&small!==hero){const pre=new Image();pre.onload=()=>{if(he.isConnected)he.src=imgURL(hero)};pre.src=imgURL(hero)}$("detailBody").querySelector(".hero").onclick=()=>{if(pages.length)openLb(pages,0)};$("detailBody").querySelectorAll(".page").forEach(el=>{el.onclick=e=>{if(e.target.closest("a"))return;openLb(pages,+el.dataset.pg)}});if(!isR18&&Number(b.xRestrict||0)===0){const tu=fu.thumb||fu.small||fu.regular||"";postJSON("/api/history",{id:String(b.illustId||id),title:b.illustTitle||"",userName:b.userName||"",userId:String(b.userId||""),tags:tags,thumb:tu}).then(acc=>{ACCOUNT=acc;if(!$("p-me").classList.contains("hidden"))renderHist(acc)}).catch(()=>{})}detail.scrollTop=0}catch(e){if(my===detailReq)$("detailBody").innerHTML='<div class="msg err">加载失败：'+esc(shortMsg(e.message))+'</div>'}}
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(!lightbox.classList.contains("hidden")){closeLb()}else if(!detail.classList.contains("hidden")){closeDetail()}else if(!$("loginModal").classList.contains("hidden")){closeLogin()}}else if(!lightbox.classList.contains("hidden")){if(e.key==="ArrowLeft")lbShow(LB.idx-1);else if(e.key==="ArrowRight")lbShow(LB.idx+1);else if(e.key==="+"||e.key==="=")lbZoom(.5);else if(e.key==="-")lbZoom(-.5)}});
 document.addEventListener("error",e=>{if(e.target&&e.target.tagName==="IMG"){e.target.style.opacity="0"}},true);
@@ -366,6 +450,6 @@ document.addEventListener("error",e=>{if(e.target&&e.target.tagName==="IMG"){e.t
   $("r18PrevB").onclick=()=>$("r18Prev").onclick();
   $("r18NextB").onclick=()=>$("r18Next").onclick();
 })();
-checkLogin(false);loadRank();refreshAccount();
+checkLogin(false);loadRank();refreshAccount();loadSearchHistory();
 async function refreshAccount(){try{renderHist(await getJSON("/api/account"));}catch(e){}}
 </script></body></html>

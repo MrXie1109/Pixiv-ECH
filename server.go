@@ -390,8 +390,11 @@ func cmdUI(w *wire, addr string, open bool) {
 	})
 	mux.HandleFunc("/api/state", func(wr http.ResponseWriter, r *http.Request) {
 		ip, el := w.getState()
+		w.mu.RLock()
+		edges := len(w.edges)
+		w.mu.RUnlock()
 		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_ = json.NewEncoder(wr).Encode(map[string]any{"ip": ip, "echLen": el})
+		_ = json.NewEncoder(wr).Encode(map[string]any{"ip": ip, "echLen": el, "edges": edges})
 	})
 	mux.HandleFunc("/api/cookie", func(wr http.ResponseWriter, r *http.Request) {
 		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -539,7 +542,7 @@ func cmdUI(w *wire, addr string, open bool) {
 			if su == "" {
 				su = meta.Body.Src
 			}
-			zb, _, err := w.getBody(su)
+			zb, _, err := w.fetchImage(su)
 			if err != nil {
 				writeJSONError(wr, 502, cleanErr(err))
 				return
@@ -566,12 +569,30 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "no pages", 404)
 			return
 		}
+		// 多页原图并行下载（每张图内部再按 Range 分块跨边缘并行），全部拿到后打包。
+		type pageData struct {
+			data []byte
+			err  error
+		}
+		results := make([]pageData, len(pages.Body))
+		sem := make(chan struct{}, 4)
+		var wg sync.WaitGroup
+		for i, pg := range pages.Body {
+			wg.Add(1)
+			go func(i int, u string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				data, _, err := w.fetchImage(u)
+				results[i] = pageData{data: data, err: err}
+			}(i, pg.Urls.Original)
+		}
+		wg.Wait()
 		wr.Header().Set("Content-Type", "application/zip")
 		wr.Header().Set("Content-Disposition", `attachment; filename="pixiv_`+id+`.zip"`)
 		zw := zip.NewWriter(wr)
 		for i, pg := range pages.Body {
-			data, _, err := w.getBody(pg.Urls.Original)
-			if err != nil {
+			if results[i].err != nil || len(results[i].data) == 0 {
 				continue
 			}
 			ext := ".jpg"
@@ -583,7 +604,7 @@ func cmdUI(w *wire, addr string, open bool) {
 			}
 			fw, e := zw.Create(fmt.Sprintf("%s_p%d%s", id, i+1, ext))
 			if e == nil {
-				_, _ = fw.Write(data)
+				_, _ = fw.Write(results[i].data)
 			}
 		}
 		_ = zw.Close()
@@ -804,35 +825,54 @@ func cmdUI(w *wire, addr string, open bool) {
 			http.Error(wr, "bad image url", 400)
 			return
 		}
-		req, err := http.NewRequest("GET", target, nil)
-		if err != nil {
-			http.Error(wr, err.Error(), 500)
-			return
-		}
-		req.Header.Set("User-Agent", userAgent)
-		req.Header.Set("Referer", pixivRef)
-		req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
-		if c := w.getCookie(); c != "" {
-			req.Header.Set("Cookie", c)
-		}
-		resp, err := w.doLong(req)
+		data, ct, err := w.fetchImage(target)
 		if err != nil {
 			http.Error(wr, err.Error(), 502)
 			return
 		}
-		defer resp.Body.Close()
-		if resp.StatusCode != 200 {
-			http.Error(wr, "image upstream "+resp.Status, resp.StatusCode)
-			return
-		}
-		if ct := resp.Header.Get("Content-Type"); ct != "" {
+		if ct != "" {
 			wr.Header().Set("Content-Type", ct)
 		}
+		wr.Header().Set("Content-Length", strconv.Itoa(len(data)))
 		wr.Header().Set("Cache-Control", "public, max-age=604800")
 		if r.URL.Query().Get("dl") == "1" {
 			wr.Header().Set("Content-Disposition", "attachment")
 		}
-		_, _ = io.Copy(wr, resp.Body)
+		_, _ = wr.Write(data)
+	})
+	mux.HandleFunc("/api/search-history", func(wr http.ResponseWriter, r *http.Request) {
+		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
+		wr.Header().Set("Cache-Control", "no-store")
+		if r.Method == http.MethodPost {
+			var item SearchHistoryItem
+			body, _ := io.ReadAll(io.LimitReader(r.Body, 32<<10))
+			if err := json.Unmarshal(body, &item); err != nil {
+				writeJSONError(wr, 400, err.Error())
+				return
+			}
+			_ = json.NewEncoder(wr).Encode(map[string]any{"items": addSearchHistory(item)})
+			return
+		}
+		_ = json.NewEncoder(wr).Encode(map[string]any{"items": loadSearchHistory()})
+	})
+	mux.HandleFunc("/api/search-history/delete", func(wr http.ResponseWriter, r *http.Request) {
+		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			writeJSONError(wr, 405, "POST only")
+			return
+		}
+		var item SearchHistoryItem
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 16<<10))
+		_ = json.Unmarshal(body, &item)
+		_ = json.NewEncoder(wr).Encode(map[string]any{"items": deleteSearchHistory(item)})
+	})
+	mux.HandleFunc("/api/search-history/clear", func(wr http.ResponseWriter, r *http.Request) {
+		wr.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if r.Method != http.MethodPost {
+			writeJSONError(wr, 405, "POST only")
+			return
+		}
+		_ = json.NewEncoder(wr).Encode(map[string]any{"items": clearSearchHistory()})
 	})
 	mux.HandleFunc("/api/account", func(wr http.ResponseWriter, r *http.Request) {
 		wr.Header().Set("Content-Type", "application/json; charset=utf-8")

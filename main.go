@@ -28,6 +28,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -67,6 +68,7 @@ type wire struct {
 	ip        string
 	echLen    int
 	cookie    string
+	edges     []raceHit // 备用可用 ECH 边缘（多线路池，用于图片分块并行下载）
 
 	ech        []byte
 	echB64     string
@@ -89,58 +91,86 @@ var (
 	reV4  = regexp.MustCompile(`ipv4hint="([^"]+)"`)
 )
 
-// fetchECH 通过 DoH 取 cloudflare-ech.com 的 HTTPS 记录（ECHConfigList + IP hints）。
+// fetchECH 并行查询多个 DoH 源，取 cloudflare-ech.com 的 HTTPS 记录（ECHConfigList + IP hints）。
 func fetchECH() (string, []string, error) {
 	endpoints := []string{
 		"https://223.5.5.5/resolve?name=cloudflare-ech.com&type=HTTPS",
+		"https://223.6.6.6/resolve?name=cloudflare-ech.com&type=HTTPS",
 		"https://dns.alidns.com/resolve?name=cloudflare-ech.com&type=HTTPS",
 		"https://doh.360.cn/resolve?name=cloudflare-ech.com&type=HTTPS",
 	}
+	type dohResult struct {
+		b64   string
+		hints []string
+		err   error
+	}
 	cli := &http.Client{Timeout: 8 * time.Second}
+	ch := make(chan dohResult, len(endpoints))
 	for _, ep := range endpoints {
-		req, err := http.NewRequest("GET", ep, nil)
-		if err != nil {
-			continue
-		}
-		req.Header.Set("accept", "application/dns-json")
-		req.Header.Set("user-agent", userAgent)
-		resp, err := cli.Do(req)
-		if err != nil {
-			continue
-		}
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			continue
-		}
-		var d dohAnswer
-		if json.Unmarshal(body, &d) != nil {
-			continue
-		}
-		for _, a := range d.Answer {
-			if a.Type != 65 {
-				continue
+		go func(ep string) {
+			req, err := http.NewRequest("GET", ep, nil)
+			if err != nil {
+				ch <- dohResult{err: err}
+				return
 			}
-			m := reECH.FindStringSubmatch(a.Data)
-			if m == nil {
-				continue
+			req.Header.Set("accept", "application/dns-json")
+			req.Header.Set("user-agent", userAgent)
+			resp, err := cli.Do(req)
+			if err != nil {
+				ch <- dohResult{err: err}
+				return
 			}
-			if _, err := base64.StdEncoding.DecodeString(m[1]); err != nil {
-				continue
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			resp.Body.Close()
+			if resp.StatusCode != 200 {
+				ch <- dohResult{err: fmt.Errorf("DoH HTTP %s", resp.Status)}
+				return
 			}
-			var hints []string
-			if mm := reV4.FindStringSubmatch(a.Data); mm != nil {
-				for _, s := range strings.Split(mm[1], ",") {
-					s = strings.TrimSpace(s)
-					if net.ParseIP(s) != nil {
-						hints = append(hints, s)
+			var d dohAnswer
+			if json.Unmarshal(body, &d) != nil {
+				ch <- dohResult{err: errors.New("DoH 响应解析失败")}
+				return
+			}
+			for _, a := range d.Answer {
+				if a.Type != 65 {
+					continue
+				}
+				m := reECH.FindStringSubmatch(a.Data)
+				if m == nil {
+					continue
+				}
+				if _, err := base64.StdEncoding.DecodeString(m[1]); err != nil {
+					continue
+				}
+				var hints []string
+				if mm := reV4.FindStringSubmatch(a.Data); mm != nil {
+					for _, s := range strings.Split(mm[1], ",") {
+						s = strings.TrimSpace(s)
+						if net.ParseIP(s) != nil {
+							hints = append(hints, s)
+						}
 					}
 				}
+				ch <- dohResult{b64: m[1], hints: hints}
+				return
 			}
-			return m[1], hints, nil
+			ch <- dohResult{err: errors.New("DoH 响应里没有 ECH 配置")}
+		}(ep)
+	}
+	var lastErr error
+	for i := 0; i < len(endpoints); i++ {
+		r := <-ch
+		if r.err == nil && r.b64 != "" {
+			return r.b64, r.hints, nil
+		}
+		if r.err != nil {
+			lastErr = r.err
 		}
 	}
-	return "", nil, errors.New("DoH 查询 cloudflare-ech.com 的 HTTPS 记录失败")
+	if lastErr == nil {
+		lastErr = errors.New("DoH 查询 cloudflare-ech.com 的 HTTPS 记录失败")
+	}
+	return "", nil, fmt.Errorf("DoH 查询 cloudflare-ech.com 的 HTTPS 记录失败: %w", lastErr)
 }
 
 func newTransport(ip string, ech []byte) *http.Transport {
@@ -274,25 +304,28 @@ func connect(ipOverride, echOverride string) (*wire, error) {
 			if time.Since(start) < 1500*time.Millisecond {
 				w.setActive(c, tr)
 				writeCache(c)
-				fmt.Fprintf(os.Stderr, "ECH 线路: %s (ECHConfigList %d 字节，缓存命中)\n", c, len(ech))
+				go w.fillEdges()
+				fmt.Fprintf(os.Stderr, "ECH 线路: %s (ECHConfigList %d 字节，缓存命中，后台补充备用线路)\n", c, len(ech))
 				return w, nil
 			}
 			fallbackTR, fallbackIP = tr, c
 		}
 	}
 	ips := dedup(append(append([]string{}, hints...), builtinIPs...))
-	ip, tr, err := racePick(ips, ech)
+	hits, err := racePickMany(ips, ech, 6)
 	if err != nil {
 		if fallbackTR != nil {
 			w.setActive(fallbackIP, fallbackTR)
+			go w.fillEdges()
 			fmt.Fprintf(os.Stderr, "ECH 线路: %s (ECHConfigList %d 字节，缓存降级)\n", fallbackIP, len(ech))
 			return w, nil
 		}
 		return nil, err
 	}
-	w.setActive(ip, tr)
-	writeCache(ip)
-	fmt.Fprintf(os.Stderr, "ECH 线路: %s (ECHConfigList %d 字节，已选最快)\n", ip, len(ech))
+	w.setActive(hits[0].ip, hits[0].tr)
+	w.setEdges(hits[1:])
+	writeCache(hits[0].ip)
+	fmt.Fprintf(os.Stderr, "ECH 线路: %s (ECHConfigList %d 字节，已选最快；备用线路 %d 条)\n", hits[0].ip, len(ech), len(hits)-1)
 	return w, nil
 }
 
@@ -302,8 +335,12 @@ type raceHit struct {
 	d  time.Duration
 }
 
-// racePick 并发探测候选 IP：等第一个成功后，再等 250ms 收集其它成功结果，取延迟最低的。
-func racePick(ips []string, ech []byte) (string, *http.Transport, error) {
+// racePickMany 并发探测候选 IP，返回最多 want 个可用的 ECH 传输（按延迟从低到高）。
+// 第一个成功后最多再等 900ms 收集其它可用线路，用来建立多线路池。
+func racePickMany(ips []string, ech []byte, want int) ([]raceHit, error) {
+	if want < 1 {
+		want = 1
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	ch := make(chan raceHit, len(ips))
@@ -330,37 +367,62 @@ func racePick(ips []string, ech []byte) (string, *http.Transport, error) {
 			ch <- raceHit{}
 		}(cand)
 	}
-	var best raceHit
-	var timer *time.Timer
-	var timerC <-chan time.Time
-	for i := 0; i < len(ips); i++ {
+	var hits []raceHit
+	var grace *time.Timer
+	var graceC <-chan time.Time
+	got := 0
+loop:
+	for got < len(ips) {
 		select {
 		case h := <-ch:
+			got++
 			if h.tr != nil {
-				if best.tr == nil {
-					best = h
-					timer = time.NewTimer(250 * time.Millisecond)
-					timerC = timer.C
-				} else if h.d < best.d {
-					best.tr.CloseIdleConnections()
-					best = h
+				hits = append(hits, h)
+				if len(hits) == 1 {
+					grace = time.NewTimer(1500 * time.Millisecond)
+					graceC = grace.C
+				}
+				if len(hits) >= want {
+					break loop
 				}
 			}
-		case <-timerC:
-			if timer != nil {
-				timer.Stop()
-			}
-			cancel()
-			return best.ip, best.tr, nil
+		case <-graceC:
+			break loop
 		}
 	}
-	if timer != nil {
-		timer.Stop()
+	cancel()
+	if grace != nil {
+		grace.Stop()
 	}
-	if best.tr != nil {
-		return best.ip, best.tr, nil
+	// 把没来得及取出的成功传输关掉，避免泄漏连接。
+	left := len(ips) - got
+	go func() {
+		for i := 0; i < left; i++ {
+			h := <-ch
+			if h.tr != nil {
+				h.tr.CloseIdleConnections()
+			}
+		}
+	}()
+	if len(hits) == 0 {
+		return nil, errors.New("所有候选 Cloudflare 边缘 IP 都无法建立 ECH 连接")
 	}
-	return "", nil, errors.New("所有候选 Cloudflare 边缘 IP 都无法建立 ECH 连接")
+	sort.Slice(hits, func(i, j int) bool { return hits[i].d < hits[j].d })
+	if len(hits) > want {
+		for _, h := range hits[want:] {
+			h.tr.CloseIdleConnections()
+		}
+		hits = hits[:want]
+	}
+	return hits, nil
+}
+
+func racePick(ips []string, ech []byte) (string, *http.Transport, error) {
+	hits, err := racePickMany(ips, ech, 1)
+	if err != nil {
+		return "", nil, err
+	}
+	return hits[0].ip, hits[0].tr, nil
 }
 
 func (w *wire) setActive(ip string, tr *http.Transport) {
@@ -374,6 +436,71 @@ func (w *wire) setActive(ip string, tr *http.Transport) {
 	if old != nil {
 		old.CloseIdleConnections()
 	}
+}
+
+func (w *wire) setEdges(hits []raceHit) {
+	w.mu.Lock()
+	old := w.edges
+	w.edges = append([]raceHit(nil), hits...)
+	w.mu.Unlock()
+	for _, h := range old {
+		if h.tr != nil {
+			h.tr.CloseIdleConnections()
+		}
+	}
+}
+
+// fillEdges 在后台探测并补齐备用 ECH 线路（不包含当前主线路），用于图片分块并行下载。
+func (w *wire) fillEdges() {
+	w.mu.RLock()
+	cur := w.ip
+	ech := w.ech
+	hints := append([]string{}, w.hints...)
+	w.mu.RUnlock()
+	if len(ech) == 0 {
+		return
+	}
+	ips := dedup(append(append([]string{}, hints...), builtinIPs...))
+	cands := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		if ip != cur {
+			cands = append(cands, ip)
+		}
+	}
+	if len(cands) == 0 {
+		return
+	}
+	hits, err := racePickMany(cands, ech, 5)
+	if err != nil {
+		return
+	}
+	w.mu.RLock()
+	nowCur := w.ip
+	w.mu.RUnlock()
+	if nowCur != cur {
+		for _, h := range hits {
+			if h.tr != nil {
+				h.tr.CloseIdleConnections()
+			}
+		}
+		return
+	}
+	w.setEdges(hits)
+}
+
+func (w *wire) imageTransports() []*http.Transport {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	out := make([]*http.Transport, 0, 1+len(w.edges))
+	if w.transport != nil {
+		out = append(out, w.transport)
+	}
+	for _, e := range w.edges {
+		if e.tr != nil {
+			out = append(out, e.tr)
+		}
+	}
+	return out
 }
 
 func (w *wire) getState() (string, int) {
@@ -417,13 +544,14 @@ func (w *wire) reconnect(failedIP string) error {
 	if len(cands) == 0 {
 		cands = ips
 	}
-	ip, tr, err := racePick(cands, ech)
+	hits, err := racePickMany(cands, ech, 6)
 	if err != nil {
 		return err
 	}
-	w.setActive(ip, tr)
-	writeCache(ip)
-	fmt.Fprintf(os.Stderr, "[!] 线路 %s 不可用，已自动切换到 %s\n", failedIP, ip)
+	w.setActive(hits[0].ip, hits[0].tr)
+	w.setEdges(hits[1:])
+	writeCache(hits[0].ip)
+	fmt.Fprintf(os.Stderr, "[!] 线路 %s 不可用，已自动切换到 %s（备用线路 %d 条）\n", failedIP, hits[0].ip, len(hits)-1)
 	return nil
 }
 
@@ -524,6 +652,162 @@ func (w *wire) getJSON(target string, out any) error {
 		return fmt.Errorf("JSON 解析失败: %w (body: %s)", err, snippet(body))
 	}
 	return nil
+}
+
+// ---------- 图片并行拉取：多 ECH 边缘 + HTTP Range 分块 ----------
+
+const imageFirstChunk = 1 << 20 // 第一块 / 每块 1 MiB
+
+func (w *wire) newImageReq(target, rangeSpec string) (*http.Request, error) {
+	req, err := http.NewRequest("GET", target, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("Referer", pixivRef)
+	req.Header.Set("Accept", "image/avif,image/webp,image/apng,image/*,*/*;q=0.8")
+	if c := w.getCookie(); c != "" {
+		req.Header.Set("Cookie", c)
+	}
+	if rangeSpec != "" {
+		req.Header.Set("Range", rangeSpec)
+	}
+	return req, nil
+}
+
+func (w *wire) fetchImageSingle(target string) ([]byte, string, error) {
+	req, err := w.newImageReq(target, "")
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := w.doLong(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, resp.Header.Get("Content-Type"), fmt.Errorf("image HTTP %s", resp.Status)
+	}
+	b, err := io.ReadAll(resp.Body)
+	return b, resp.Header.Get("Content-Type"), err
+}
+
+// fetchImage 先请求第一块（Range: bytes=0-1048575）。
+// - 小图：服务器直接返回整个文件（206 且 Content-Range 覆盖全文件，或 200），一次请求搞定；
+// - 大图：按 1MiB 分块，把剩余块轮流分给主线路 + 多条备用 ECH 边缘并行拉取，汇总后返回。
+// 任何分块失败会自动降级为单连接整张下载，不影响正确性。
+func (w *wire) fetchImage(target string) ([]byte, string, error) {
+	req, err := w.newImageReq(target, fmt.Sprintf("bytes=0-%d", imageFirstChunk-1))
+	if err != nil {
+		return nil, "", err
+	}
+	resp, err := w.doLong(req)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	ct := resp.Header.Get("Content-Type")
+	if resp.StatusCode == 200 {
+		b, err := io.ReadAll(resp.Body)
+		return b, ct, err
+	}
+	if resp.StatusCode != 206 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		return nil, ct, fmt.Errorf("image HTTP %s: %s", resp.Status, snippet(b))
+	}
+	var start, end, total int64
+	if _, err := fmt.Sscanf(resp.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total); err != nil || total <= 0 {
+		b, err := io.ReadAll(resp.Body)
+		return b, ct, err
+	}
+	first, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, ct, err
+	}
+	if total <= int64(len(first)) || total <= imageFirstChunk {
+		return first, ct, nil
+	}
+	if start != 0 || int64(len(first)) != end-start+1 {
+		return w.fetchImageSingle(target)
+	}
+	trs := w.imageTransports()
+	if len(trs) < 2 {
+		return w.fetchImageSingle(target)
+	}
+	buf := make([]byte, total)
+	copy(buf, first)
+
+	const chunk = int64(imageFirstChunk)
+	workers := len(trs) * 2
+	if workers > 8 {
+		workers = 8
+	}
+	if workers < 2 {
+		workers = 2
+	}
+	type chunkJob struct {
+		start, end int64
+		idx        int
+	}
+	jobs := make(chan chunkJob)
+	var wg sync.WaitGroup
+	var failMu sync.Mutex
+	var firstErr error
+	for wi := 0; wi < workers; wi++ {
+		wg.Add(1)
+		go func(worker int) {
+			defer wg.Done()
+			for job := range jobs {
+				ok := false
+				for attempt := 0; attempt < 3 && !ok; attempt++ {
+					tr := trs[(job.idx+worker+attempt)%len(trs)]
+					r, err := w.newImageReq(target, fmt.Sprintf("bytes=%d-%d", job.start, job.end))
+					if err != nil {
+						continue
+					}
+					cl := &http.Client{Transport: tr, Timeout: 45 * time.Second}
+					rs, err := cl.Do(r)
+					if err != nil {
+						continue
+					}
+					if rs.StatusCode != 206 {
+						_, _ = io.Copy(io.Discard, io.LimitReader(rs.Body, 1024))
+						_ = rs.Body.Close()
+						continue
+					}
+					data, err := io.ReadAll(rs.Body)
+					_ = rs.Body.Close()
+					if err != nil || int64(len(data)) != job.end-job.start+1 {
+						continue
+					}
+					copy(buf[job.start:job.end+1], data)
+					ok = true
+				}
+				if !ok {
+					failMu.Lock()
+					if firstErr == nil {
+						firstErr = fmt.Errorf("图片分块 %d 下载失败", job.idx)
+					}
+					failMu.Unlock()
+				}
+			}
+		}(wi)
+	}
+	idx := 0
+	for pos := end + 1; pos < total; pos += chunk {
+		e := pos + chunk - 1
+		if e >= total {
+			e = total - 1
+		}
+		jobs <- chunkJob{start: pos, end: e, idx: idx}
+		idx++
+	}
+	close(jobs)
+	wg.Wait()
+	if firstErr != nil {
+		return w.fetchImageSingle(target)
+	}
+	return buf, ct, nil
 }
 
 func cmdProbe(w *wire) {
